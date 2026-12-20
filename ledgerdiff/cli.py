@@ -100,7 +100,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--no-balance-check",
-        action="store_true",
+        dest="balance_check",
+        action="store_false",
+        default=True,
         help="skip the per account totals check",
     )
     parser.add_argument(
@@ -245,25 +247,38 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+SETTINGS_SCHEMA_VERSION = 1
+
+# Every option that can change what the tool reads or what it decides is a
+# setting, so a repeat run from the exported file reaches the same verdict.
+# Each entry maps the setting name to the flags that set it and the attribute
+# the parser stores it in.
 CONFIG_OPTIONS = {
-    "key": ("--key", "key"),
-    "amount": ("--amount", "amount"),
-    "date": ("--date", "date"),
-    "compare": ("--compare", "compare"),
-    "compare_all": ("--compare-all", "compare_all"),
-    "tolerance": ("--tolerance", "tolerance"),
-    "rel_tolerance": ("--rel-tolerance", "rel_tolerance"),
-    "rel_cap": ("--rel-cap", "rel_cap"),
-    "tolerance_exclusive": ("--tolerance-exclusive", "tolerance_exclusive"),
-    "date_granularity": ("--date-granularity", "date_granularity"),
-    "date_order": ("--date-order", "date_order"),
-    "decimal_separator": ("--decimal-separator", "decimal_separator"),
-    "thousands_separator": ("--thousands-separator", "thousands_separator"),
-    "delimiter": ("--delimiter", "delimiter"),
-    "account_column": ("--account-column", "account_column"),
-    "max_findings": ("--max-findings", "max_findings"),
-    "max_bytes": ("--max-bytes", "max_bytes"),
-    "max_rows": ("--max-rows", "max_rows"),
+    "key": (("--key",), "key"),
+    "amount": (("--amount",), "amount"),
+    "date": (("--date",), "date"),
+    "account_column": (("--account-column",), "account_column"),
+    "compare": (("--compare",), "compare"),
+    "compare_all": (("--compare-all",), "compare_all"),
+    "tolerance": (("--tolerance",), "tolerance"),
+    "rel_tolerance": (("--rel-tolerance",), "rel_tolerance"),
+    "rel_cap": (("--rel-cap",), "rel_cap"),
+    "tolerance_exclusive": (("--tolerance-exclusive",), "tolerance_exclusive"),
+    "date_granularity": (("--date-granularity",), "date_granularity"),
+    "date_order": (("--date-order",), "date_order"),
+    "decimal_separator": (("--decimal-separator",), "decimal_separator"),
+    "thousands_separator": (("--thousands-separator",), "thousands_separator"),
+    "decimal_separator_a": (("--decimal-separator-a",), "decimal_separator_a"),
+    "decimal_separator_b": (("--decimal-separator-b",), "decimal_separator_b"),
+    "thousands_separator_a": (("--thousands-separator-a",), "thousands_separator_a"),
+    "thousands_separator_b": (("--thousands-separator-b",), "thousands_separator_b"),
+    "delimiter": (("--delimiter",), "delimiter"),
+    "encoding": (("--encoding",), "encoding"),
+    "balance_check": (("--no-balance-check", "--balance-check"), "balance_check"),
+    "double_post_hint": (("--double-post-hint",), "double_post_hint"),
+    "max_findings": (("--max-findings",), "max_findings"),
+    "max_bytes": (("--max-bytes",), "max_bytes"),
+    "max_rows": (("--max-rows",), "max_rows"),
 }
 
 
@@ -277,12 +292,9 @@ def _provided_flags(argv: Sequence[str]) -> set:
     return provided
 
 
-def _apply_config_file(args: argparse.Namespace, argv: Sequence[str]) -> None:
-    """Fill unset options from a JSON settings file."""
+def _read_settings_file(path: Path) -> dict:
+    """Read and validate a settings file, without applying it."""
 
-    if not args.config_file:
-        return
-    path = Path(args.config_file)
     try:
         raw = path.read_text(encoding="utf-8")
     except OSError as error:
@@ -293,22 +305,37 @@ def _apply_config_file(args: argparse.Namespace, argv: Sequence[str]) -> None:
         raise UsageError("--config-file %s: not valid JSON (%s)" % (path, error))
     if not isinstance(settings, dict):
         raise UsageError("--config-file %s: the top level must be an object" % path)
+    settings = dict(settings)
+    version = settings.pop("schema_version", SETTINGS_SCHEMA_VERSION)
+    if isinstance(version, bool) or not isinstance(version, int):
+        raise UsageError("--config-file %s: schema_version must be a whole number" % path)
+    if version != SETTINGS_SCHEMA_VERSION:
+        raise UsageError(
+            "--config-file %s: schema_version %d was written by a different version of this "
+            "tool; this build reads version %d and will not guess what an older file meant"
+            % (path, version, SETTINGS_SCHEMA_VERSION)
+        )
     unknown = sorted(set(settings) - set(CONFIG_OPTIONS))
     if unknown:
         raise UsageError(
             "--config-file %s: unknown setting(s): %s; known settings: %s"
             % (path, ", ".join(unknown), ", ".join(sorted(CONFIG_OPTIONS)))
         )
-    provided = _provided_flags(argv)
+    return settings
+
+
+def _apply_settings(args: argparse.Namespace, settings: dict, provided: set) -> None:
+    """Fill unset options from validated settings."""
+
     for name, value in settings.items():
-        flag, destination = CONFIG_OPTIONS[name]
-        if flag in provided:
+        if name == "schema_version":
+            continue
+        flags, destination = CONFIG_OPTIONS[name]
+        if any(flag in provided for flag in flags):
             continue
         if isinstance(value, (list, tuple)):
             if not all(isinstance(item, str) for item in value):
-                raise UsageError(
-                    "--config-file %s: %r must be a list of strings" % (path, name)
-                )
+                raise UsageError("%r must be a list of strings" % name)
             value = ",".join(value)
         if value is None:
             setattr(args, destination, None)
@@ -317,38 +344,90 @@ def _apply_config_file(args: argparse.Namespace, argv: Sequence[str]) -> None:
             setattr(args, destination, value)
             continue
         if not isinstance(value, (str, int, float)):
-            raise UsageError(
-                "--config-file %s: %r must be a string, number or true/false" % (path, name)
-            )
+            raise UsageError("%r must be a string, number or true/false" % name)
         if destination in ("max_findings", "max_bytes", "max_rows"):
             try:
                 value = int(value)
             except (TypeError, ValueError):
-                raise UsageError("--config-file %s: %r must be a whole number" % (path, name))
+                raise UsageError("%r must be a whole number" % name)
             setattr(args, destination, value)
             continue
         setattr(args, destination, str(value))
 
 
-def _write_settings(path: Path, settings: dict) -> None:
-    """Write the settings file a repeat run can read back."""
+def _apply_config_file(args: argparse.Namespace, argv: Sequence[str]) -> None:
+    """Fill unset options from a JSON settings file."""
 
-    try:
-        path.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
-    except OSError as error:
-        raise OutputError("--write-config %s: %s" % (path, error))
+    if not args.config_file:
+        return
+    settings = _read_settings_file(Path(args.config_file))
+    _apply_settings(args, settings, _provided_flags(argv))
 
 
 def _config_snapshot(args: argparse.Namespace) -> dict:
     """The settings a repeat run needs, in the shape --config-file reads."""
 
-    snapshot = {}
-    for name, (_flag, destination) in CONFIG_OPTIONS.items():
+    snapshot = {"schema_version": SETTINGS_SCHEMA_VERSION}
+    for name, (_flags, destination) in CONFIG_OPTIONS.items():
         value = getattr(args, destination)
         if name in ("key", "compare") and isinstance(value, str):
             value = [part.strip() for part in value.split(",") if part.strip()]
         snapshot[name] = value
     return snapshot
+
+
+def _effective(args: argparse.Namespace) -> dict:
+    """What the run would actually do with these options."""
+
+    config = _config_from_args(args)
+    effective = dict(vars(config))
+    effective.update(
+        {
+            "encoding": args.encoding,
+            "delimiter": args.delimiter,
+            "max_findings": args.max_findings,
+            "max_bytes": args.max_bytes,
+            "max_rows": args.max_rows,
+        }
+    )
+    return effective
+
+
+def _unreproducible(args: argparse.Namespace, settings: dict) -> List[str]:
+    """Settings a repeat run from this file would read differently.
+
+    The comparison is on the effective configuration, not on the file's text: a
+    value the parser would coerce, ignore or reject is a setting that does not
+    survive the round trip, even though it is written down.
+    """
+
+    try:
+        original = _effective(args)
+    except UsageError:
+        return []
+    replayed = build_parser().parse_args(["a.csv", "b.csv"])
+    try:
+        _apply_settings(replayed, dict(settings), provided=set())
+        again = _effective(replayed)
+    except UsageError:
+        return sorted(name for name in settings if name != "schema_version")
+    return sorted(name for name in original if original[name] != again.get(name))
+
+
+def _write_settings(path: Path, args: argparse.Namespace) -> None:
+    """Write the settings a repeat run needs, or refuse to write a lossy file."""
+
+    settings = _config_snapshot(args)
+    lossy = _unreproducible(args, settings)
+    if lossy:
+        raise OutputError(
+            "--write-config %s: this configuration cannot be written so that a repeat run "
+            "reproduces it; these settings would change: %s" % (path, ", ".join(lossy))
+        )
+    try:
+        path.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
+    except OSError as error:
+        raise OutputError("--write-config %s: %s" % (path, error))
 
 
 def _config_from_args(args: argparse.Namespace) -> MatchConfig:
@@ -400,7 +479,7 @@ def _config_from_args(args: argparse.Namespace) -> MatchConfig:
         tolerance=tolerance,
         date_granularity=args.date_granularity,
         account_column=args.account_column,
-        balance_check=not args.no_balance_check,
+        balance_check=args.balance_check,
         compare_all=args.compare_all,
         double_post_hint=args.double_post_hint,
         date_order=args.date_order,
@@ -519,7 +598,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 decimal_separator=decimal_b,
                 thousands_separator=thousands_b,
             )
-        if args.explain_key:
+        if args.explain_key is not None:
             lines = explain_key(left, right, config, args.explain_key)
             if not lines:
                 sys.stderr.write(
@@ -531,7 +610,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             return EXIT_OK
         result = match(left, right, config)
         if args.write_config:
-            _write_settings(Path(args.write_config), _config_snapshot(args))
+            _write_settings(Path(args.write_config), args)
         if args.format == "json":
             _write(render_json(result, config, left, right) + "\n")
         else:

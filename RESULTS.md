@@ -4,30 +4,40 @@ Everything below comes from one measurement run. The run writes `evidence.json`;
 `render_evidence.py` renders that file into this page, and `python3 verify.py`
 fails when this page and the run disagree. No number here is typed by hand.
 
-```
-git clone https://github.com/dannytungadi5/ledgerdiff
-cd ledgerdiff
-python3 -m venv .venv
-```
+The run was made in the checkout itself, not in a copy of it: the table records
+the commit it was taken from, whether the working tree was clean, and a
+fingerprint of every file in the tree. Nothing is installed to run it, because
+the tool and the suite import only the standard library. `python3
+record_evidence.py --fingerprint` prints the fingerprint of any checkout, and
+`python3 verify.py` recomputes it and fails when the tree has moved since the
+numbers were recorded.
 
 <!-- evidence:run:start -->
 
 | Item | Value |
 | ---- | ----- |
-| Date of run | 2026-12-20, 08:25 to 08:26 UTC |
+| Date of run | 2026-12-20, 08:47 to 08:49 UTC |
 | Python | 3.10.12 |
 | Platform | Linux-7.3.4-x86_64-with-glibc2.35 |
-| Packages installed for the run | none (pip and setuptools only, as a new virtual environment has) |
+| Packages installed for the run | none; the tool and the suite import only the standard library |
 | Files installed from this repository | none; the tool is run from the checkout |
-| Tests discovered, run and passed | 239, 239, 239 |
-| Tests failed and skipped | 0, 0 |
-| Suite duration | 13.049 s |
-| Self verification | 7/7 checks, 0 failed |
-| Fuzz cases, crashes, timeouts, seconds | 300, 0, 0, 15.639 |
+| Commit measured | 091cb51018255badeb63cf893cf7b5a39cfede6a |
+| Working tree at that moment | 26 file(s) changed on top of that commit, listed in `evidence.json` |
+| Tree fingerprint (every file git reports, except this page, RESULTS.md and evidence.json) | `cc7535aa2aafe1cc7595ab09cd0b1901f97b90f7` |
+| Tests discovered, run and passed | 252, 252, 252 |
+| Tests failed, errors, skipped | 0, 0, 0 |
+| Suite duration | 14.948 s |
+| Self verification | 6/6 checks, 0 failed |
+| Fuzz cases, crashes, timeouts, seconds | 300, 0, 0, 19.013 |
 | Benchmark rows a, rows b, matched, differences | 20000, 19626, 19626, 1197 |
-| Benchmark seconds, peak memory MiB | 2.383, 110.9 |
+| Benchmark seconds, peak memory MiB | 2.600, 123.1 |
 
 <!-- evidence:run:end -->
+
+The same four commands run in CI on every push, on Python 3.10, 3.11 and 3.12:
+<https://github.com/dannytungadi5/ledgerdiff/actions/workflows/verify.yml>. The
+numbers below are one local run, with the window and the tree it was taken from;
+the CI runs are the check that they still hold on the three versions.
 
 ## Test suite
 
@@ -42,20 +52,20 @@ python3 -m unittest discover -s tests -t .
 Output, last lines:
 
 ```
-...............................................................................................................................................................................................................................................
+............................................................................................................................................................................................................................................................
 ----------------------------------------------------------------------
-Ran 239 tests in 13.049s
+Ran 252 tests in 14.948s
 
 OK
 ```
 
-- tests discovered: 239
-- tests run: 239
-- passed: 239
+- tests discovered: 252
+- tests run: 252
+- passed: 252
 - failed: 0
 - errors: 0
 - skipped: 0
-- duration: 13.049 s
+- duration: 14.948 s
 
 <!-- evidence:suite:end -->
 
@@ -74,17 +84,16 @@ python3 verify.py
 Output:
 
 ```
-LedgerDiff self verification 2026-12-20T08:26:27+00:00
+LedgerDiff self verification 2026-12-20T08:48:56+00:00
 
-[pass] test suite               239 tests ran, 239 passed, 0 failed, 0 skipped
+[pass] test suite               252 tests ran, 252 passed, 0 failed, 0 skipped
 [pass] example reconciliation   4 differences, exit code 1, reasons amount_outside_tolerance, duplicate_count_mismatch, only_in_a, only_in_b
 [pass] hostile input            exit code 3, no traceback: True
 [pass] README example output    the README example block matches this run line for line
-[pass] RESULTS test count       RESULTS.md states 239 tests, this run counted 239
-[pass] docs from evidence       README.md and RESULTS.md match evidence.json
-[pass] README test count        README states 239, this run counted 239
+[pass] evidence vs this tree    the recorded run still describes this tree (fingerprint cc7535aa2aaf)
+[pass] docs vs evidence         README.md and RESULTS.md match evidence.json
 
-Result: 7/7 checks passed, 0 failed, 239 tests ran
+Result: 6/6 checks passed, 0 failed, 252 tests ran
 ```
 
 <!-- evidence:verify:end -->
@@ -120,8 +129,8 @@ bytes in b: 623712
 matched rows: 19626
 differences: 1197
 notes: 0
-seconds: 2.383
-peak memory MiB: 110.9
+seconds: 2.600
+peak memory MiB: 123.1
 exit code: 1
 ```
 
@@ -148,7 +157,7 @@ cases: 300
 crashes: 0
 timeouts: 0
 exit codes: 0 x6, 1 x45, 3 x249
-seconds: 15.639
+seconds: 19.013
 ```
 
 <!-- evidence:fuzz:end -->

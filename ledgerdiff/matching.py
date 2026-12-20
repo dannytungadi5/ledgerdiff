@@ -9,6 +9,7 @@ existing imports keep working.
 
 from __future__ import annotations
 
+import hashlib
 import itertools
 from collections import Counter
 from dataclasses import dataclass, field
@@ -117,6 +118,7 @@ class KeyDecision:
     right_only: List[Record] = field(default_factory=list)
     notes: List[Tuple[str, str]] = field(default_factory=list)
     account_missing: bool = False
+    decision_id: str = ""
 
     @property
     def matched(self) -> int:
@@ -670,8 +672,77 @@ def match(left: Prepared, right: Prepared, config: MatchConfig) -> MatchResult:
             result.findings.append(finding)
             stats[finding.code] += 1
 
+    _assign_decision_ids(result.decisions)
+    _link_decisions(result)
     result.stats = dict(stats)
     return result
+
+def _assign_decision_ids(decisions: List[KeyDecision]) -> None:
+    """Give each decision an id that depends on what it decides, not on order."""
+
+    seen: Dict[str, int] = {}
+    for decision in decisions:
+        digest = hashlib.sha1(
+            ("%s\x00%s" % (decision.account or "", decision.key_text)).encode("utf-8")
+        ).hexdigest()[:8]
+        identifier = "d" + digest
+        if identifier in seen:
+            seen[identifier] += 1
+            identifier = "%s-%d" % (identifier, seen[identifier])
+        else:
+            seen[identifier] = 1
+        decision.decision_id = identifier
+
+
+def _link_decisions(result: MatchResult) -> None:
+    """Point every finding at the decision it comes from.
+
+    A row finding names the decision whose group holds that row. A finding with
+    no row of its own falls back to its key, then to its account, so a balance
+    finding names every decision of that account.
+    """
+
+    by_key: Dict[str, List[KeyDecision]] = {}
+    by_account: Dict[str, List[KeyDecision]] = {}
+    by_row: Dict[Tuple[str, int], KeyDecision] = {}
+    for decision in result.decisions:
+        by_key.setdefault(decision.key_text, []).append(decision)
+        if decision.account is not None:
+            by_account.setdefault(decision.account, []).append(decision)
+        for left_record, right_record in decision.pairs:
+            by_row[(left_record.side, left_record.line)] = decision
+            by_row[(right_record.side, right_record.line)] = decision
+        for record in decision.left_only + decision.right_only:
+            by_row[(record.side, record.line)] = decision
+
+    for finding in result.findings:
+        chosen: List[KeyDecision] = []
+
+        def take(decision: KeyDecision) -> None:
+            if decision not in chosen:
+                chosen.append(decision)
+
+        for side, line in (
+            ("a", finding.line_a),
+            ("b", finding.line_b),
+        ):
+            if line is not None and (side, line) in by_row:
+                take(by_row[(side, line)])
+        account = (finding.detail or {}).get("account") or ""
+        if not chosen:
+            for decision in by_key.get(finding.key, []):
+                if account and decision.account and account != decision.account:
+                    continue
+                take(decision)
+        if not chosen:
+            for decision in by_account.get(finding.key, []):
+                take(decision)
+        if not chosen and account:
+            for decision in by_account.get(account, []):
+                take(decision)
+        finding.decision_ids = [decision.decision_id for decision in chosen]
+        finding.decision_id = finding.decision_ids[0] if len(finding.decision_ids) == 1 else ""
+
 
 def explain_decision(
     result: MatchResult, key_value: str, config: Optional[MatchConfig] = None
@@ -685,7 +756,9 @@ def explain_decision(
     chosen = [
         decision
         for decision in result.decisions
-        if decision.key_text == key_value or (decision.account or "") == key_value
+        if decision.key_text == key_value
+        or (decision.account is not None and decision.account == key_value)
+        or decision.decision_id == key_value
     ]
     bad = [
         record
@@ -699,7 +772,7 @@ def explain_decision(
     for record in bad:
         lines.append(
             "key: %s  unreadable row  problems: %s"
-            % (record.key_text, ", ".join(record.problems))
+            % (record.key_text or "<none>", ", ".join(record.problems))
         )
         lines.append(
             "  side %s line %-4d file=%s"
@@ -711,7 +784,10 @@ def explain_decision(
         )
         lines.append("")
     for decision in chosen:
-        header = "key: %s" % decision.key_text
+        header = "decision: %s  key: %s" % (
+            decision.decision_id,
+            decision.key_text or "<none>",
+        )
         if decision.account:
             header += "  account: %s" % decision.account
         if decision.account_missing:
@@ -779,6 +855,30 @@ def explain_decision(
             lines.append("")
         for code, message in decision.notes:
             lines.append("%s: %s" % (code, message))
+        lines.append("")
+
+    aggregates = [
+        finding
+        for finding in result.findings
+        if finding.line_a is None
+        and finding.line_b is None
+        and finding.key == key_value
+        and finding.code not in ("column_missing_in_b", "column_missing_in_a")
+    ]
+    if aggregates:
+        lines.append("account level findings:")
+        for finding in aggregates:
+            detail = " ".join(
+                "%s=%s" % (name, value)
+                for name, value in sorted((finding.detail or {}).items())
+                if name != "account"
+            )
+            lines.append("  %s: %s" % (finding.code, finding.message))
+            if detail:
+                lines.append("    %s" % detail)
+            if finding.decision_ids:
+                lines.append("    decisions: %s" % ", ".join(finding.decision_ids))
+        lines.append("")
     return lines
 
 

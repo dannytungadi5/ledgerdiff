@@ -6,17 +6,16 @@ Run it from a clean checkout:
 
 It runs the whole test suite, reconciles the example ledgers, throws a hostile
 input at the CLI, compares the example block in README.md with what the command
-prints today, checks that the test counts stated in README.md and RESULTS.md
-match what this run measured, and checks that every generated number in both
-documents still matches the recorded run in evidence.json. Every check prints
-pass or fail with a one line reason.
+prints today, checks that the recorded run in evidence.json still describes this
+tree, and checks that every generated number in both documents matches that
+recorded run. The fourth and fifth checks measure; the sixth only compares
+documents to the record. Every check prints pass or fail with a one line reason.
 """
 
 from __future__ import annotations
 
 import io
 import json
-import re
 import subprocess
 import sys
 import tempfile
@@ -129,29 +128,45 @@ def _check_readme_output() -> tuple:
     )
 
 
-def _check_results_numbers(ran: int) -> tuple:
-    """RESULTS.md must quote the same test count this run measured."""
+def _check_evidence_matches_tree(ran: int, passed: int, failed: int, skipped: int) -> tuple:
+    """The recorded run must still describe the tree this is running on."""
 
-    results = (ROOT / "RESULTS.md").read_text(encoding="utf-8")
-    stated = re.findall(r"Ran (\d+) tests in", results)
-    listed = re.findall(r"- tests run: (\d+)", results)
-    if not stated or not listed:
-        return False, "RESULTS.md does not state a test count"
-    values = {int(value) for value in stated} | {int(value) for value in listed}
-    if values == {ran}:
-        return True, "RESULTS.md states %d tests, this run counted %d" % (ran, ran)
-    return False, "RESULTS.md states %s, this run counted %d" % (
-        ", ".join(str(value) for value in sorted(values)),
-        ran,
-    )
-
-
-def _readme_numbers() -> tuple:
-    readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    match_obj = re.search(r"(\d+)\s+tests", readme)
-    if not match_obj:
-        return None
-    return int(match_obj.group(1))
+    path = ROOT / "evidence.json"
+    try:
+        evidence = json.loads(path.read_text(encoding="utf-8"))
+    except OSError:
+        return False, "evidence.json is missing"
+    except ValueError as error:
+        return False, "evidence.json is not valid JSON (%s)" % error
+    tests = evidence.get("tests", {})
+    run = evidence.get("run", {})
+    problems = []
+    for name, measured in (
+        ("run", ran),
+        ("passed", passed),
+        ("failed", failed),
+        ("skipped", skipped),
+    ):
+        recorded = tests.get(name)
+        if recorded != measured:
+            problems.append("%s recorded %s, this run counted %d" % (name, recorded, measured))
+    for field in ("commit", "tree_fingerprint", "clean"):
+        if field not in run:
+            problems.append("the record does not state %s" % field)
+    if problems:
+        return False, "; ".join(problems)
+    try:
+        from record_evidence import tree_fingerprint
+    except Exception as error:  # pragma: no cover - only if the file is missing
+        return False, "the fingerprint cannot be recomputed (%s)" % error
+    current = tree_fingerprint()
+    if current != run["tree_fingerprint"]:
+        return (
+            False,
+            "the tree has changed since the numbers were recorded: recorded %s, this tree %s"
+            % (run["tree_fingerprint"][:12], current[:12]),
+        )
+    return True, "the recorded run still describes this tree (fingerprint %s)" % current[:12]
 
 
 def _check_evidence() -> tuple:
@@ -189,21 +204,11 @@ def main() -> int:
     ok, reason = _check_readme_output()
     checks.append(("README example output", ok, reason))
 
-    ok, reason = _check_results_numbers(ran)
-    checks.append(("RESULTS test count", ok, reason))
+    ok, reason = _check_evidence_matches_tree(ran, passed, failed, skipped)
+    checks.append(("evidence vs this tree", ok, reason))
 
     ok, reason = _check_evidence()
-    checks.append(("docs from evidence", ok, reason))
-
-    stated = _readme_numbers()
-    ok = stated == ran
-    checks.append(
-        (
-            "README test count",
-            ok,
-            "README states %s, this run counted %d" % (stated, ran),
-        )
-    )
+    checks.append(("docs vs evidence", ok, reason))
 
     print("LedgerDiff self verification %s" % started.isoformat())
     print("")

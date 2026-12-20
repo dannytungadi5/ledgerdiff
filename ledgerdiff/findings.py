@@ -25,6 +25,12 @@ class Finding:
     line_a: Optional[int] = None
     line_b: Optional[int] = None
     detail: Dict[str, str] = field(default_factory=dict)
+    # Stable reference to the decision this finding comes from. A finding that
+    # covers one key group names that group's id; an aggregate finding names
+    # every decision it covers, so no reader has to rebuild the link from the
+    # account, the key and the line.
+    decision_id: str = ""
+    decision_ids: List[str] = field(default_factory=list)
 
 def _problem_message(problem: str) -> str:
     if problem == "missing_account":

@@ -61,12 +61,13 @@ def _readme_table(evidence: dict) -> str:
         [
             "| Item | Command | What the last run measured |",
             "| ---- | ------- | -------------------------- |",
-            "| Test suite | `python3 -m unittest discover -s tests -t .` | %d discovered, %d ran, %d passed, %d failed, %d skipped, %.3f s |"
+            "| Test suite | `python3 -m unittest discover -s tests -t .` | %d discovered, %d ran, %d passed, %d failed, %d errors, %d skipped, %.3f s |"
             % (
                 tests["discovered"],
                 tests["run"],
                 tests["passed"],
                 tests["failed"],
+                tests.get("errors", 0),
                 tests["skipped"],
                 tests["seconds"],
             ),
@@ -95,7 +96,18 @@ def _readme_table(evidence: dict) -> str:
                 fuzz["seconds"],
             ),
             "",
-            "Measured on %s, %s, Python %s." % (run["date"], run["window"], run["python"]),
+            "Measured on %s, %s, Python %s, on the tree with fingerprint `%s`, taken from commit `%s` with %s."
+            % (
+                run["date"],
+                run["window"],
+                run["python"],
+                run["tree_fingerprint"],
+                run["commit"][:12],
+                "a clean working tree"
+                if run.get("clean")
+                else "%d file(s) changed on top of it, which are the files this page was published with"
+                % len(run.get("changed_files") or []),
+            ),
         ],
     )
 
@@ -111,11 +123,22 @@ def _results_run(evidence: dict) -> str:
             "| Date of run | %s, %s |" % (run["date"], run["window"]),
             "| Python | %s |" % run["python"],
             "| Platform | %s |" % run["platform"],
-            "| Packages installed for the run | none (pip and setuptools only, as a new virtual environment has) |",
+            "| Packages installed for the run | none; the tool and the suite import only the standard library |",
             "| Files installed from this repository | none; the tool is run from the checkout |",
+            "| Commit measured | %s |" % run["commit"],
+            "| Working tree at that moment | %s |"
+            % (
+                "clean"
+                if run.get("clean")
+                else "%d file(s) changed on top of that commit, listed in `evidence.json`"
+                % len(run.get("changed_files") or [])
+            ),
+            "| Tree fingerprint (every file git reports, except this page, RESULTS.md and evidence.json) | `%s` |"
+            % run["tree_fingerprint"],
             "| Tests discovered, run and passed | %d, %d, %d |"
             % (tests["discovered"], tests["run"], tests["passed"]),
-            "| Tests failed and skipped | %d, %d |" % (tests["failed"], tests["skipped"]),
+            "| Tests failed, errors, skipped | %d, %d, %d |"
+            % (tests["failed"], tests.get("errors", 0), tests["skipped"]),
             "| Suite duration | %.3f s |" % tests["seconds"],
             "| Self verification | %d/%d checks, %d failed |"
             % (
@@ -160,7 +183,7 @@ def _results_suite(evidence: dict) -> str:
         "- tests run: %d" % tests["run"],
         "- passed: %d" % tests["passed"],
         "- failed: %d" % tests["failed"],
-        "- errors: %d" % tests["failed"],
+        "- errors: %d" % tests.get("errors", 0),
         "- skipped: %d" % tests["skipped"],
         "- duration: %.3f s" % tests["seconds"],
     ]

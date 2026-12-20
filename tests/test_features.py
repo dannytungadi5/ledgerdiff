@@ -327,3 +327,254 @@ class SettingsFile(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SettingsReplay(unittest.TestCase):
+    """An exported settings file has to reach the same verdict, not a similar one."""
+
+    def _pair(self, root: Path):
+        left = _write(
+            root / "a.csv",
+            'id,amount,date,note\nK1,"1.234",2026-01-01,alpha\nK2,"2.500",2026-01-02,beta\n',
+        )
+        right = _write(
+            root / "b.csv",
+            "id,amount,date,note\nK1,1234,2026-01-01,alpha\nK2,2500,2026-01-02,beta\n",
+        )
+        return left, right
+
+    def test_the_export_names_every_setting_and_its_schema(self):
+        from ledgerdiff.cli import CONFIG_OPTIONS, SETTINGS_SCHEMA_VERSION
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            left, right = self._pair(root)
+            settings = root / "settings.json"
+            _run([str(left), str(right), "--write-config", str(settings)])
+            payload = json.loads(settings.read_text(encoding="utf-8"))
+            self.assertEqual(payload["schema_version"], SETTINGS_SCHEMA_VERSION)
+            self.assertEqual(set(payload) - {"schema_version"}, set(CONFIG_OPTIONS))
+
+    def test_every_option_combination_replays_the_same_output(self):
+        combinations = [
+            ["--tolerance", "0.05"],
+            ["--tolerance", "0.05", "--tolerance-exclusive"],
+            ["--rel-tolerance", "1", "--rel-cap", "100"],
+            ["--decimal-separator-a", ",", "--thousands-separator-a", "."],
+            ["--decimal-separator-a", ",", "--thousands-separator-a", ".", "--no-balance-check"],
+            ["--compare", "note", "--compare-all"],
+            ["--double-post-hint", "--no-balance-check"],
+            ["--date-granularity", "instant", "--date-order", "mdy"],
+            ["--encoding", "utf-8", "--delimiter", ","],
+            ["--max-findings", "1", "--max-rows", "100", "--max-bytes", "65536"],
+            ["--no-balance-check", "--tolerance", "0.01", "--compare", "note"],
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            left, right = self._pair(root)
+            for index, options in enumerate(combinations):
+                with self.subTest(options=options):
+                    settings = root / ("settings%d.json" % index)
+                    first, out_first, err_first = _run(
+                        [str(left), str(right), *options, "--write-config", str(settings)]
+                    )
+                    self.assertEqual(err_first, "")
+                    second, out_second, err_second = _run(
+                        [str(left), str(right), "--config-file", str(settings)]
+                    )
+                    self.assertEqual(err_second, "")
+                    self.assertEqual(first, second)
+                    self.assertEqual(out_first, out_second)
+
+    def test_a_side_separator_changes_the_verdict_and_survives_replay(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            left, right = self._pair(root)
+            blind, blind_out, _ = _run([str(left), str(right)])
+            self.assertEqual(blind, 1, "without the side flag the comma decimal is misread")
+            self.assertIn("amount_outside_tolerance", blind_out)
+
+            settings = root / "settings.json"
+            first, out_first, _ = _run(
+                [
+                    str(left),
+                    str(right),
+                    "--decimal-separator-a",
+                    ",",
+                    "--thousands-separator-a",
+                    ".",
+                    "--write-config",
+                    str(settings),
+                ]
+            )
+            self.assertEqual(first, 0)
+            second, out_second, _ = _run(
+                [str(left), str(right), "--config-file", str(settings)]
+            )
+            self.assertEqual(second, 0, "the replay must not invent the difference back")
+            self.assertEqual(out_first, out_second)
+
+    def test_a_missing_balance_check_survives_replay(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            left = _write(root / "a.csv", "id,amount,date,account\nK1,10,2026-01-01,AC1\n")
+            right = _write(root / "b.csv", "id,amount,date,account\nK1,10,2026-01-01,AC1\nK9,5,2026-01-02,AC1\n")
+            settings = root / "settings.json"
+            first, out_first, _ = _run(
+                [
+                    str(left),
+                    str(right),
+                    "--account-column",
+                    "account",
+                    "--no-balance-check",
+                    "--write-config",
+                    str(settings),
+                ]
+            )
+            self.assertNotIn("balance", out_first)
+            payload = json.loads(settings.read_text(encoding="utf-8"))
+            self.assertFalse(payload["balance_check"])
+            second, out_second, _ = _run([str(left), str(right), "--config-file", str(settings)])
+            self.assertEqual(first, second)
+            self.assertEqual(out_first, out_second)
+            self.assertNotIn("balance", out_second)
+
+    def test_a_newer_schema_version_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            left, right = self._pair(root)
+            settings = root / "settings.json"
+            settings.write_text(json.dumps({"schema_version": 99, "tolerance": "1"}), encoding="utf-8")
+            code, _, err = _run([str(left), str(right), "--config-file", str(settings)])
+            self.assertEqual(code, 2)
+            self.assertIn("schema_version 99", err)
+
+    def test_a_snapshot_that_cannot_be_reproduced_is_refused(self):
+        from ledgerdiff.cli import _config_snapshot, _unreproducible, build_parser
+
+        args = build_parser().parse_args(["a.csv", "b.csv", "--tolerance", "0.05"])
+        self.assertEqual(_unreproducible(args, _config_snapshot(args)), [])
+        lossy = _config_snapshot(args)
+        lossy["balance_check"] = "yes please"
+        self.assertIn("balance_check", _unreproducible(args, lossy))
+        lossy = _config_snapshot(args)
+        del lossy["tolerance"]
+        self.assertIn("tolerance", _unreproducible(args, lossy))
+
+
+class DecisionLinks(unittest.TestCase):
+    """Every finding names the decision it comes from, in text and in JSON."""
+
+    def _files(self, root: Path):
+        left = _write(
+            root / "a.csv",
+            "id,amount,date,account\n"
+            "K1,10,2026-01-01,AC1\n"
+            "K2,20,2026-01-02,AC1\n"
+            "K3,30,2026-01-03,AC1\n",
+        )
+        right = _write(
+            root / "b.csv",
+            "id,amount,date,account\n"
+            "K1,10,2026-01-01,AC1\n"
+            "K2,25,2026-01-02,AC1\n",
+        )
+        return left, right
+
+    def _payload(self, root: Path):
+        left, right = self._files(root)
+        code, out, _ = _run(
+            [str(left), str(right), "--account-column", "account", "--format", "json"]
+        )
+        return code, json.loads(out), left, right
+
+    def test_every_decision_has_a_unique_id(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _, payload, _, _ = self._payload(Path(tmp))
+            ids = [decision["decision_id"] for decision in payload["decisions"]]
+            self.assertTrue(ids)
+            self.assertEqual(len(ids), len(set(ids)))
+            for identifier in ids:
+                self.assertRegex(identifier, r"^d[0-9a-f]{8}")
+
+    def test_a_row_finding_names_its_decision(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _, payload, _, _ = self._payload(Path(tmp))
+            by_key = {
+                decision["key"]: decision["decision_id"] for decision in payload["decisions"]
+            }
+            row_findings = [
+                finding
+                for finding in payload["differences"]
+                if finding["line_a"] is not None or finding["line_b"] is not None
+            ]
+            self.assertTrue(row_findings)
+            for finding in row_findings:
+                self.assertEqual(finding["decision_id"], by_key[finding["key"]])
+
+    def test_the_balance_finding_names_the_accounts_decisions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _, payload, _, _ = self._payload(Path(tmp))
+            balance = [
+                finding
+                for finding in payload["differences"]
+                if finding["code"] == "balance_mismatch"
+            ]
+            self.assertEqual(len(balance), 1)
+            account_ids = {
+                decision["decision_id"]
+                for decision in payload["decisions"]
+                if decision["account"] == "AC1"
+            }
+            self.assertEqual(set(balance[0]["decision_ids"]), account_ids)
+            self.assertEqual(balance[0]["decision_id"], "", "an aggregate covers more than one")
+
+    def test_the_text_report_shows_the_pairs_and_the_identical_flag(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            left, right = self._files(Path(tmp))
+            code, out, _ = _run([str(left), str(right), "--account-column", "account"])
+            self.assertEqual(code, 1)
+            self.assertIn("Decisions: 3", out)
+            self.assertRegex(out, r"d[0-9a-f]{8}  account=AC1  key=K1  paired=1 identical=1")
+            self.assertIn("a line 2    <-> b line 2     identical", out)
+            self.assertIn("only in a", out)
+            for finding in ("amount_outside_tolerance", "only_in_a"):
+                self.assertRegex(out, r"%s.*decision=d[0-9a-f]{8}" % finding)
+
+    def test_explain_accepts_a_decision_id(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            left, right = self._files(Path(tmp))
+            _, payload, _, _ = self._payload(Path(tmp))
+            identifier = [
+                decision["decision_id"]
+                for decision in payload["decisions"]
+                if decision["key"] == "K2"
+            ][0]
+            code, out, _ = _run(
+                [str(left), str(right), "--account-column", "account", "--explain-key", identifier]
+            )
+            self.assertEqual(code, 0)
+            self.assertIn(identifier, out)
+            self.assertIn("key: K2", out)
+
+    def test_explain_for_an_account_shows_the_total_difference(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            left, right = self._files(Path(tmp))
+            code, out, _ = _run(
+                [str(left), str(right), "--account-column", "account", "--explain-key", "AC1"]
+            )
+            self.assertEqual(code, 0)
+            self.assertIn("balance_mismatch", out)
+            self.assertIn("account level findings", out)
+            self.assertIn("decisions:", out)
+
+    def test_an_empty_key_can_be_explained(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            left = _write(root / "a.csv", "id,amount,date\nK1,10,2026-01-01\n,20,2026-01-02\n")
+            right = _write(root / "b.csv", "id,amount,date\nK1,10,2026-01-01\n,20,2026-01-03\n")
+            code, out, err = _run([str(left), str(right), "--explain-key", ""])
+            self.assertEqual(code, 0, err)
+            self.assertIn("key: <none>", out)
+            self.assertIn("missing_key", out)
+            self.assertNotIn("decision: ", out, "an empty key must not pull in other decisions")

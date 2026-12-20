@@ -193,10 +193,10 @@ The size check came from `stat`, which says nothing about a file that grows betw
 
 ## 28. One arithmetic policy, stated in digits
 
-The parser accepts amounts below 1e30 with up to 30 decimal places. The decimal module's default precision is 28 significant digits, so a fingerprint, a delta or a total could round without saying so, and `canonical_decimal` called `normalize()`, which rounds to that precision. The tool now sets one context at import, 80 significant digits and ROUND_HALF_UP, which covers a million row total of the largest amount, and `canonical_decimal` strips trailing zeros from the digits instead of normalising. The domain is stated in the README, amounts outside it are refused rather than rounded, and `tests/test_precision.py` checks every path against `fractions.Fraction`, which is exact by construction and shares no code with the decimal paths.
+The parser accepts amounts below 1e30 with up to 30 decimal places. The decimal module's default precision is 28 significant digits, so a fingerprint, a delta or a total could round without saying so, and `canonical_decimal` called `normalize()`, which rounds to that precision. The tool's policy is 80 significant digits and ROUND_HALF_UP, which covers a million row total of the largest amount, and `canonical_decimal` strips trailing zeros from the digits instead of normalising. The policy is applied by `decimal_policy()`, a context manager that wraps one computation in a `localcontext`; nothing sets a process wide context, so a caller with a deliberately narrow context, another library, or a second thread cannot change what a reconciliation computes, and the tool cannot change theirs. The domain is stated in the README, amounts outside it are refused rather than rounded, and `tests/test_precision.py` checks every path against `fractions.Fraction`, which is exact by construction and shares no code with the decimal paths, under a hostile caller context and across threads.
 
-- Code: `ledgerdiff/model.py` (`DECIMAL_CONTEXT`, `canonical_decimal`)
-- Tests: `tests/test_precision.py`, run first in CI
+- Code: `ledgerdiff/model.py` (`decimal_policy`, `DECIMAL_CONTEXT`, `canonical_decimal`)
+- Tests: `tests/test_precision.py` (including the hostile caller context and the thread test), run first in CI
 
 ## 29. One decision, three views
 
@@ -207,7 +207,7 @@ The parser accepts amounts below 1e30 with up to 30 decimal places. The decimal 
 
 ## 30. The oracle runs in CI, first
 
-A test that only runs on the author's machine proves nothing to a judge. `.github/workflows/verify.yml` runs the precision oracle before the suite on Python 3.10, the version the README promises, then the suite, then `verify.py`, then the fuzz run.
+A test that only runs on the author's machine proves nothing to a judge. `.github/workflows/verify.yml` runs the precision oracle before the suite on Python 3.10, 3.11 and 3.12, the three versions the repository proves, then the suite, then `verify.py`, then the fuzz run. `requires-python` in `pyproject.toml` stays wider than the matrix on purpose, and the README keeps the two claims apart: what is meant to run, and what is proven to run.
 
 - Code: `.github/workflows/verify.yml`
 - Tests: the workflow itself
@@ -227,3 +227,24 @@ The commands have a dependency: `verify.py` reads the documents, and the documen
 
 - Code: `record_evidence.py`, `render_evidence.py`, `evidence.json`, `verify.py` (`_check_evidence`)
 - Tests: `python3 verify.py` (check `docs from evidence`), `python3 render_evidence.py --check`
+
+## 33. The exported settings are the whole configuration, and are refused when they are not
+
+A settings file that carries the tolerance but not the per-side number conventions is worse than no file: the replay reads the same bytes differently and either invents a difference or hides one, while looking authoritative. `--write-config` now exports every option that can change what the tool reads or decides, including the per-side separators, the encoding, the balance check and the double post hint, with a `schema_version`. Before writing, `_unreproducible` reads the snapshot back through the parser and compares the effective configuration with the run's; a setting that would come back different stops the write and is named. Reading refuses an unknown `schema_version` instead of guessing what an older file meant.
+
+- Code: `ledgerdiff/cli.py` (`CONFIG_OPTIONS`, `_config_snapshot`, `_unreproducible`, `_write_settings`)
+- Tests: `tests/test_features.py::SettingsReplay` (eleven option combinations, the lossy snapshot, the version refusal)
+
+## 34. A finding names its decision
+
+Round six made the text, JSON and explain views read one `KeyDecision`, but the link from a finding to that decision was left to the reader, who had to match on account, key and line. Each decision now has an id derived from the account and the key, so it is stable across runs and independent of row order, and each finding carries `decision_id`, or `decision_ids` when it covers several groups. Aggregate findings name what they cover: a balance finding names every decision of that account, a duplicate finding names its group. The text report prints the pairs, the identical flag and the leftover rows per decision, and `--explain-key` accepts an id, an account or an empty key, which explains the rows whose key cell is blank.
+
+- Code: `ledgerdiff/matching.py` (`_assign_decision_ids`, `_link_decisions`, `explain_decision`), `ledgerdiff/report.py` (`_decision_lines`, `_finding_dict`)
+- Tests: `tests/test_features.py::DecisionLinks`
+
+## 35. The evidence file carries provenance, not just numbers
+
+`render_evidence.py --check` compares documents to `evidence.json`, which is a check on the documents and not a measurement. The record now says which commit the tree came from, whether it was clean, and a fingerprint over every file git reports except `evidence.json` itself, so the same fingerprint appears on the machine that measured and on a clean checkout of the commit that publishes the numbers. `verify.py` separates the two jobs: `evidence vs this tree` re-runs the suite and recomputes the fingerprint, and `docs vs evidence` only compares the documents to the record. `python3 record_evidence.py --fingerprint` prints a checkout's fingerprint, so a reader can check the claim without trusting the page.
+
+- Code: `record_evidence.py` (`tree_fingerprint`, `provenance`), `verify.py` (`_check_evidence_matches_tree`, `_check_evidence`)
+- Tests: `python3 verify.py` (both checks), `python3 record_evidence.py --fingerprint`
