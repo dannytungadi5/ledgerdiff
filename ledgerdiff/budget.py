@@ -2,25 +2,31 @@
 
 Both paths cost memory in proportion to the work they do, and the work is rows
 as much as bytes: a ledger of very short rows costs far more than its size
-suggests. The estimate therefore takes the larger of two terms, the bytes read
-and the rows parsed, and adds the floor every run pays for the interpreter.
+suggests, and a ledger of long rows costs more per byte than per row. The
+estimate is therefore a sum of two measured terms, the rows parsed and the bytes
+read, plus the floor every run pays for the interpreter.
 
-The numbers were measured, not guessed:
+The numbers come from runs on this machine, each pair 100,000 rows a side
+unless stated, with the peak measured in a child process of its own:
 
-    100,000 rows over 40 accounts, 7.1 MB of input
-        whole-file  551.8 MiB     partitioned  399.8 MiB
-    300,000 rows over 40 accounts, 20.9 MB of input
-        whole-file  1,588.9 MiB   partitioned  1,160.9 MiB
-    60,000 rows of very short rows, 0.95 MB of input
-        whole-file  386 MiB, which is 6.6 KiB per row and 406 times the bytes
-    the example pair, 582 bytes
-        19.3 MiB, which is the interpreter and the imports
+    shape                     input      whole-file   partitioned
+    16-byte rows, 60,000       2.5 MB     322.8 MiB           -
+    16-byte rows, 200,000      8.4 MB   1,042.3 MiB           -
+    16-byte rows, 40 accounts, 200,000  1,066.6 MiB    759.1 MiB
+    28-byte rows, one account  5.6 MB     542.1 MiB           -
+    28-byte rows, 40 accounts  5.6 MB     542.1 MiB    389.6 MiB
+    186-byte rows, one account  37.2 MB   647.0 MiB           -
+    186-byte rows, 40 accounts  37.2 MB   646.9 MiB    491.3 MiB
+    70-byte rows, 40 accounts, 300,000    20.9 MB  1,588.9 MiB  1,160.9 MiB
+    the example pair, 582 bytes               19.3 MiB
 
-Bytes alone would therefore have been optimistic by a factor of two on short
-rows, so the per-row cost carries the estimate whenever rows are dense. The
-factors and the per-row costs below sit above the highest measurement of each
-path, so a pair that fits is not refused and a pair that does not fit is refused
-before any work starts instead of dying halfway.
+Fitting those gives 2,575 bytes per row plus 3.48 times the bytes on the
+whole-file path, and 1,780 bytes per row plus 3.37 times the bytes on the
+partitioned path. The constants below carry a margin of 1.2 on both terms, so
+the estimate sits about a fifth above the peak of every shape measured, and no
+measured shape has an estimate below its own peak. What that buys is a guard
+that refuses a pair it might have held, rather than one that accepts a pair and
+then dies; ``--ignore-memory-guard`` is how a user takes that decision back.
 
 ``LEDGERDIFF_AVAILABLE_BYTES`` states the memory this machine has when the
 platform cannot be asked, and lets the check itself be tested.
@@ -32,14 +38,12 @@ import os
 from pathlib import Path
 from typing import Iterable, Optional, Tuple
 
-# Peak memory as a multiple of the bytes of both files together, and as a cost
-# per data row, plus the floor every run pays for the interpreter. The measured
-# values were 56 and 78 times the bytes, and 6.6 KiB and 4.0 KiB per row; both
-# are rounded up with a margin.
-PARTITIONED_FACTOR = 63.0
-WHOLE_FILE_FACTOR = 86.0
-PARTITIONED_BYTES_PER_ROW = 4608
-WHOLE_FILE_BYTES_PER_ROW = 7168
+# Measured, then multiplied by 1.2: see the table above. The floor covers the
+# 19.3 MiB a run on the 582-byte example pair really uses.
+PARTITIONED_BYTES_PER_ROW = 2136
+PARTITIONED_PER_BYTE = 4.05
+WHOLE_FILE_BYTES_PER_ROW = 3090
+WHOLE_FILE_PER_BYTE = 4.18
 FLOOR_BYTES = 32 * 1024 * 1024
 
 MIB = 1024 * 1024
@@ -141,13 +145,15 @@ def directory_files(
 
 
 def estimate_peak_bytes(total_bytes: int, total_rows: int, partitioned: bool) -> int:
-    """The peak this pair is expected to need, from its size and its rows."""
+    """The peak this pair is expected to need, from its rows and its bytes."""
 
-    factor = PARTITIONED_FACTOR if partitioned else WHOLE_FILE_FACTOR
-    per_row = PARTITIONED_BYTES_PER_ROW if partitioned else WHOLE_FILE_BYTES_PER_ROW
-    by_bytes = int(factor * max(total_bytes, 0))
-    by_rows = int(per_row * max(total_rows, 0))
-    return FLOOR_BYTES + max(by_bytes, by_rows)
+    if partitioned:
+        per_row, per_byte = PARTITIONED_BYTES_PER_ROW, PARTITIONED_PER_BYTE
+    else:
+        per_row, per_byte = WHOLE_FILE_BYTES_PER_ROW, WHOLE_FILE_PER_BYTE
+    by_rows = per_row * max(total_rows, 0)
+    by_bytes = per_byte * max(total_bytes, 0)
+    return FLOOR_BYTES + int(by_rows + by_bytes)
 
 
 def available_bytes() -> Optional[int]:
@@ -203,16 +209,20 @@ def check(
     estimate = estimate_peak_bytes(total_bytes, total_rows, partitioned)
     if estimate <= available:
         return None
+    if partitioned:
+        per_row, per_byte = PARTITIONED_BYTES_PER_ROW, PARTITIONED_PER_BYTE
+    else:
+        per_row, per_byte = WHOLE_FILE_BYTES_PER_ROW, WHOLE_FILE_PER_BYTE
     return (
         "this pair is %s over %d row(s); at the measured cost of %d bytes per row "
-        "and %d times the bytes, the run needs about %s of memory and %s is free "
-        "here. Free some memory, compare a smaller pair, or pass "
+        "plus %.2f times the bytes, the run needs about %s of memory and %s is "
+        "free here. Free some memory, compare a smaller pair, or pass "
         "--ignore-memory-guard to run it anyway"
         % (
             _size(total_bytes),
             total_rows,
-            int(PARTITIONED_BYTES_PER_ROW if partitioned else WHOLE_FILE_BYTES_PER_ROW),
-            int(PARTITIONED_FACTOR if partitioned else WHOLE_FILE_FACTOR),
+            per_row,
+            per_byte,
             _size(estimate),
             _size(available),
         )
