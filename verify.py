@@ -184,6 +184,13 @@ def _check_checkout() -> tuple:
     for field in ("commit", "tree_fingerprint", "clean"):
         if field not in run:
             return "fail", "the record does not state %s" % field
+    if not run.get("commit"):
+        return (
+            "skip",
+            "the record states its provenance as %s, so there is no commit to check; the "
+            "fingerprint it holds is %s"
+            % (run.get("provenance", "unavailable"), run["tree_fingerprint"][:12]),
+        )
     recorded_commit = run["commit"]
     if shutil.which("git") is None:
         return (
