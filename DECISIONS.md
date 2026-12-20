@@ -747,7 +747,7 @@ prints that, as a block in the text report after the decisions and as a
 `materiality` object in the JSON report. It is off by default, and that is the
 decision this entry records: the report a reader already parses does not change
 shape, and `tests/spool_reference.json`, which pins the exact bytes of the
-report on 202 fixtures and the documented command line, is untouched and still
+report on the 201 fixtures and the documented command line, is untouched and still
 passes. `tests/test_materiality.py::TheDefaultReportIsTheRecordedBytes` holds
 the default output to those hashes, so a future change that leaks into the
 default report fails there rather than in a re-recorded file.
@@ -764,10 +764,13 @@ carry an amount: the delta of `amount_outside_tolerance` or `within_tolerance`,
 the account delta of `balance_mismatch` or `balance_ok`, and the row's own
 amount for `only_in_a` and `only_in_b`. The total is the sum of absolute values,
 so a surplus and a shortfall of the same size do not cancel: the question is how
-much money is in dispute, not which way it moved. A finding of a money-bearing
-code with no usable amount, which is a row whose amount could not be read, is
-counted in `not_summed` and never guessed at, and a code whose findings all lack
-an amount prints `not summed` rather than a zero. The sums run in a 200-digit
+much money is in dispute, not which way it moved. `not_summed` counts money-code
+findings that carry no amount, and in this build it is always zero: a row whose
+amount cannot be read is reported under its own code, `unparseable_amount`,
+which is not a money code, so nothing is ever summed from a value that was not
+read. The field is a guard for a future finding that carries money without an
+amount, not a number a reader will see. Measured on the 201 fixtures: 1,838
+findings, none of them a money code without an amount. The sums run in a 200-digit
 context, wide enough for the tool's whole exact domain, so a total is exact.
 With `--no-notes` the notes are hidden, so they are left out of the block too,
 and the block always covers exactly the findings the report shows.
