@@ -155,6 +155,36 @@ def _check_evidence_matches_tree(ran: int, passed: int, failed: int, skipped: in
             problems.append("the record does not state %s" % field)
     if problems:
         return False, "; ".join(problems)
+    recorded_commit = run["commit"]
+    head = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=str(ROOT), capture_output=True, text=True
+    )
+    if head.returncode != 0:
+        return False, "this checkout has no git history, so the recorded commit cannot be checked"
+    shallow = subprocess.run(
+        ["git", "rev-parse", "--is-shallow-repository"],
+        cwd=str(ROOT),
+        capture_output=True,
+        text=True,
+    )
+    if shallow.stdout.strip() == "true":
+        return (
+            False,
+            "this checkout is shallow, so the recorded commit %s cannot be proved to be in its history; "
+            "fetch the full history (fetch-depth: 0) to run this check" % recorded_commit[:12],
+        )
+    ancestry = subprocess.run(
+        ["git", "merge-base", "--is-ancestor", recorded_commit, "HEAD"],
+        cwd=str(ROOT),
+        capture_output=True,
+        text=True,
+    )
+    if ancestry.returncode != 0:
+        return (
+            False,
+            "the record names commit %s, which this checkout does not contain; it describes a tree that was never published"
+            % recorded_commit[:12],
+        )
     try:
         from record_evidence import tree_fingerprint
     except Exception as error:  # pragma: no cover - only if the file is missing
@@ -166,7 +196,10 @@ def _check_evidence_matches_tree(ran: int, passed: int, failed: int, skipped: in
             "the tree has changed since the numbers were recorded: recorded %s, this tree %s"
             % (run["tree_fingerprint"][:12], current[:12]),
         )
-    return True, "the recorded run still describes this tree (fingerprint %s)" % current[:12]
+    return True, "commit %s is in this history and the tree fingerprint still matches (%s)" % (
+        recorded_commit[:12],
+        current[:12],
+    )
 
 
 def _check_evidence() -> tuple:

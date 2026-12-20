@@ -4,33 +4,39 @@ Everything below comes from one measurement run. The run writes `evidence.json`;
 `render_evidence.py` renders that file into this page, and `python3 verify.py`
 fails when this page and the run disagree. No number here is typed by hand.
 
-The run was made in the checkout itself, not in a copy of it: the table records
-the commit it was taken from, whether the working tree was clean, and a
-fingerprint of every file in the tree. Nothing is installed to run it, because
-the tool and the suite import only the standard library. `python3
-record_evidence.py --fingerprint` prints the fingerprint of any checkout, and
-`python3 verify.py` recomputes it and fails when the tree has moved since the
-numbers were recorded.
+The run was made in a clone of the commit the table names, on a clean tree: the
+table records the commit, the working tree state, the files that differed if
+any, and a fingerprint of the tree. Nothing is installed to run it, because the
+tool and the suite import only the standard library.
+
+The fingerprint covers every file git reports in the checkout except three:
+`README.md` and `RESULTS.md`, which are rendered from this record, and
+`evidence.json`, which carries the fingerprint. That is the same rule the README
+states, and it is what lets the fingerprint of the publishing commit match the
+commit the numbers were measured on. `python3 record_evidence.py --fingerprint`
+prints the fingerprint of any checkout; `python3 verify.py` fails when the
+recorded commit is not in the history of the tree, or when the fingerprint has
+moved.
 
 <!-- evidence:run:start -->
 
 | Item | Value |
 | ---- | ----- |
-| Date of run | 2026-12-20, 08:47 to 08:49 UTC |
+| Date of run | 2026-12-20, 09:13 to 09:15 UTC |
 | Python | 3.10.12 |
 | Platform | Linux-7.3.4-x86_64-with-glibc2.35 |
 | Packages installed for the run | none; the tool and the suite import only the standard library |
 | Files installed from this repository | none; the tool is run from the checkout |
-| Commit measured | 091cb51018255badeb63cf893cf7b5a39cfede6a |
-| Working tree at that moment | 26 file(s) changed on top of that commit, listed in `evidence.json` |
-| Tree fingerprint (every file git reports, except this page, RESULTS.md and evidence.json) | `cc7535aa2aafe1cc7595ab09cd0b1901f97b90f7` |
-| Tests discovered, run and passed | 252, 252, 252 |
+| Commit measured | e45f3a8709520a09742fce235a1374e56c088b9a |
+| Working tree at that moment | clean |
+| Tree fingerprint (every file git reports, except this page, RESULTS.md and evidence.json) | `78344c7c93679d03f641b1ad5a45532063a33a02` |
+| Tests discovered, run and passed | 258, 258, 258 |
 | Tests failed, errors, skipped | 0, 0, 0 |
-| Suite duration | 14.948 s |
+| Suite duration | 21.474 s |
 | Self verification | 6/6 checks, 0 failed |
-| Fuzz cases, crashes, timeouts, seconds | 300, 0, 0, 19.013 |
+| Fuzz cases, crashes, timeouts, seconds | 300, 0, 0, 16.491 |
 | Benchmark rows a, rows b, matched, differences | 20000, 19626, 19626, 1197 |
-| Benchmark seconds, peak memory MiB | 2.600, 123.1 |
+| Benchmark seconds, peak memory MiB | 2.309, 122.8 |
 
 <!-- evidence:run:end -->
 
@@ -52,20 +58,20 @@ python3 -m unittest discover -s tests -t .
 Output, last lines:
 
 ```
-............................................................................................................................................................................................................................................................
+..................................................................................................................................................................................................................................................................
 ----------------------------------------------------------------------
-Ran 252 tests in 14.948s
+Ran 258 tests in 21.474s
 
 OK
 ```
 
-- tests discovered: 252
-- tests run: 252
-- passed: 252
+- tests discovered: 258
+- tests run: 258
+- passed: 258
 - failed: 0
 - errors: 0
 - skipped: 0
-- duration: 14.948 s
+- duration: 21.474 s
 
 <!-- evidence:suite:end -->
 
@@ -84,16 +90,16 @@ python3 verify.py
 Output:
 
 ```
-LedgerDiff self verification 2026-12-20T08:48:56+00:00
+LedgerDiff self verification 2026-12-20T09:14:55+00:00
 
-[pass] test suite               252 tests ran, 252 passed, 0 failed, 0 skipped
+[pass] test suite               258 tests ran, 258 passed, 0 failed, 0 skipped
 [pass] example reconciliation   4 differences, exit code 1, reasons amount_outside_tolerance, duplicate_count_mismatch, only_in_a, only_in_b
 [pass] hostile input            exit code 3, no traceback: True
 [pass] README example output    the README example block matches this run line for line
-[pass] evidence vs this tree    the recorded run still describes this tree (fingerprint cc7535aa2aaf)
+[pass] evidence vs this tree    commit e45f3a870952 is in this history and the tree fingerprint still matches (78344c7c9367)
 [pass] docs vs evidence         README.md and RESULTS.md match evidence.json
 
-Result: 6/6 checks passed, 0 failed, 252 tests ran
+Result: 6/6 checks passed, 0 failed, 258 tests ran
 ```
 
 <!-- evidence:verify:end -->
@@ -129,8 +135,8 @@ bytes in b: 623712
 matched rows: 19626
 differences: 1197
 notes: 0
-seconds: 2.600
-peak memory MiB: 123.1
+seconds: 2.309
+peak memory MiB: 122.8
 exit code: 1
 ```
 
@@ -157,7 +163,7 @@ cases: 300
 crashes: 0
 timeouts: 0
 exit codes: 0 x6, 1 x45, 3 x249
-seconds: 19.013
+seconds: 16.491
 ```
 
 <!-- evidence:fuzz:end -->

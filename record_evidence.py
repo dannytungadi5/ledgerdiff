@@ -39,6 +39,7 @@ MAX_PASSES = 4
 # covers the code, the tests, the examples and the scripts the numbers came from.
 EXCLUDED_FROM_FINGERPRINT = {"evidence.json", "README.md", "RESULTS.md"}
 EXCLUDED_PREFIXES = ("__pycache__/", ".git/", ".pytest_cache/", "build/", "dist/")
+CI_WORKFLOW = "https://github.com/dannytungadi5/ledgerdiff/actions/workflows/verify.yml"
 
 
 def _run(command: list) -> str:
@@ -90,6 +91,7 @@ def provenance() -> dict:
         "clean": not changed,
         "changed_files": changed,
         "tree_fingerprint": tree_fingerprint(),
+        "ci_workflow": CI_WORKFLOW,
     }
 
 

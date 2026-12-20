@@ -119,6 +119,7 @@ class KeyDecision:
     notes: List[Tuple[str, str]] = field(default_factory=list)
     account_missing: bool = False
     decision_id: str = ""
+    key_parts: Tuple[str, ...] = ()
 
     @property
     def matched(self) -> int:
@@ -499,7 +500,10 @@ def match(left: Prepared, right: Prepared, config: MatchConfig) -> MatchResult:
         result.findings.append(finding)
         stats[finding.code] += 1
 
-    presence, missing_in_b, missing_in_a = _account_presence_findings(left, right)
+    has_accounts = bool(config.account_column)
+    presence, missing_in_b, missing_in_a = _account_presence_findings(
+        left, right, include_missing=has_accounts
+    )
     for finding in presence:
         result.findings.append(finding)
         stats[finding.code] += 1
@@ -526,7 +530,9 @@ def match(left: Prepared, right: Prepared, config: MatchConfig) -> MatchResult:
         right_rows = groups_right.get(key, [])
         key_text = "|".join(key[1])
         account = key[0]
-        decision = KeyDecision(account=account, key_text=key_text)
+        decision = KeyDecision(
+            account=account, key_text=key_text, key_parts=tuple(key[1])
+        )
         if account in missing:
             decision.account_missing = True
             decision.left_only.extend(left_rows)
@@ -668,7 +674,9 @@ def match(left: Prepared, right: Prepared, config: MatchConfig) -> MatchResult:
             stats[finding.code] += 1
 
     if config.balance_check:
-        for finding in _balance_findings(left, right, config, skip=missing):
+        for finding in _balance_findings(
+            left, right, config, skip=missing, include_missing=has_accounts
+        ):
             result.findings.append(finding)
             stats[finding.code] += 1
 
@@ -682,10 +690,13 @@ def _assign_decision_ids(decisions: List[KeyDecision]) -> None:
 
     seen: Dict[str, int] = {}
     for decision in decisions:
-        digest = hashlib.sha1(
-            ("%s\x00%s" % (decision.account or "", decision.key_text)).encode("utf-8")
-        ).hexdigest()[:8]
-        identifier = "d" + digest
+        digest = hashlib.sha1()
+        digest.update((decision.account or "").encode("utf-8"))
+        digest.update(b"\x00")
+        for part in decision.key_parts:
+            digest.update(part.encode("utf-8"))
+            digest.update(b"\x1f")
+        identifier = "d" + digest.hexdigest()[:8]
         if identifier in seen:
             seen[identifier] += 1
             identifier = "%s-%d" % (identifier, seen[identifier])
@@ -753,12 +764,21 @@ def explain_decision(
     re-paired here, so the explanation cannot disagree with the verdict.
     """
 
+    accounts = {
+        decision.account for decision in result.decisions if decision.account is not None
+    }
+    if any(decision.decision_id == key_value for decision in result.decisions):
+        selector = "decision id"
+    elif key_value in accounts:
+        selector = "account"
+    else:
+        selector = "key"
     chosen = [
         decision
         for decision in result.decisions
-        if decision.key_text == key_value
-        or (decision.account is not None and decision.account == key_value)
-        or decision.decision_id == key_value
+        if (selector == "decision id" and decision.decision_id == key_value)
+        or (selector == "account" and decision.account == key_value)
+        or (selector == "key" and decision.key_text == key_value)
     ]
     bad = [
         record
@@ -768,7 +788,7 @@ def explain_decision(
     if not chosen and not bad:
         return []
 
-    lines: List[str] = []
+    lines: List[str] = ["selector: %s %r" % (selector, key_value), ""]
     for record in bad:
         lines.append(
             "key: %s  unreadable row  problems: %s"
@@ -857,13 +877,21 @@ def explain_decision(
             lines.append("%s: %s" % (code, message))
         lines.append("")
 
+    chosen_ids = {decision.decision_id for decision in chosen}
+    chosen_accounts = {
+        decision.account for decision in chosen if decision.account is not None
+    }
     aggregates = [
         finding
         for finding in result.findings
         if finding.line_a is None
         and finding.line_b is None
-        and finding.key == key_value
         and finding.code not in ("column_missing_in_b", "column_missing_in_a")
+        and (
+            finding.key == key_value
+            or (finding.detail or {}).get("account") in chosen_accounts
+            or bool(chosen_ids & set(finding.decision_ids))
+        )
     ]
     if aggregates:
         lines.append("account level findings:")

@@ -248,3 +248,24 @@ Round six made the text, JSON and explain views read one `KeyDecision`, but the 
 
 - Code: `record_evidence.py` (`tree_fingerprint`, `provenance`), `verify.py` (`_check_evidence_matches_tree`, `_check_evidence`)
 - Tests: `python3 verify.py` (both checks), `python3 record_evidence.py --fingerprint`
+
+## 36. An empty account cell is not an account
+
+An empty account cell used to become the literal string `unknown`, so a file that really had an account called `unknown` shared a balance group with every row whose account was blank. Two balances could then mask each other: one account's surplus hiding the other's shortfall. The empty cell now leaves the row with no account at all, which is a group of its own, printed as `<no account>` and kept apart from every named account in the balance check and in the account presence check. The row keeps its file and line, and is still reported as `missing_account` in the unreadable rows, so the coverage claim in the README is true: nothing is silently folded into a named account.
+
+- Code: `ledgerdiff/records.py` (`prepare_table`), `ledgerdiff/findings.py` (`account_label`, `_balance_findings`, `_account_presence_findings`)
+- Tests: `tests/test_features.py::AccountIdentity`
+
+## 37. A composite key keeps its boundaries
+
+Decision ids were built from the flattened key text, so two different composite keys could produce the same text: `("A|B", "C")` and `("A", "B|C")` both flatten to `A|B|C`. The pairing was still correct, because grouping uses the tuple, but the id could not tell the two groups apart. Each decision now keeps its key parts, the id hashes the parts one by one with a separator that cannot appear in a cell, and the JSON report carries `key_parts`. The text keeps the flattened form for reading, and `--explain-key` states which selector it used, so a key, an account and an id are never confused.
+
+- Code: `ledgerdiff/matching.py` (`KeyDecision.key_parts`, `_assign_decision_ids`, `explain_decision`), `ledgerdiff/report.py` (`_decision_dict`)
+- Tests: `tests/test_features.py::CompositeKeys`
+
+## 38. The record names a commit that exists, and the check proves it
+
+The first version of the record described the machine it ran on, not a published tree: it named an ancestor commit with twenty-six changed files. The record is now produced on a clone of the commit that carries it, so the commit it names is in the published history, the tree is clean, and the fingerprint matches. `verify.py` fails when the recorded commit is not an ancestor of the tree it runs on, or when the fingerprint has moved, so a stale record cannot pass. The two documents state the fingerprint rule in the same words, including which three files are outside it. What the record does not prove is written down too: the suite count is re-run, but the benchmark, the fuzz run and their timings are recorded values, and a decision id proves group identity rather than unchanged contents.
+
+- Code: `record_evidence.py` (`provenance`), `verify.py` (`_check_evidence_matches_tree`)
+- Tests: `python3 verify.py` (`evidence vs this tree`)

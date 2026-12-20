@@ -32,6 +32,16 @@ class Finding:
     decision_id: str = ""
     decision_ids: List[str] = field(default_factory=list)
 
+def _account_sort_key(account: Optional[str]) -> tuple:
+    return (account is None, account or "")
+
+
+def account_label(account: Optional[str]) -> str:
+    """How an account group is printed. Rows with no account are not an account."""
+
+    return account if account is not None else "<no account>"
+
+
 def _problem_message(problem: str) -> str:
     if problem == "missing_account":
         return "row has an empty account value"
@@ -139,16 +149,24 @@ def _field_order_findings(
     return findings
 
 def _account_presence_findings(
-    left: Prepared, right: Prepared
+    left: Prepared, right: Prepared, include_missing: bool = False
 ) -> Tuple[List[Finding], set, set]:
-    """Accounts that exist on one side only are reported as accounts."""
+    """Accounts that exist on one side only are reported as accounts.
 
-    accounts_left = {record.account for record in left.records if record.account is not None}
-    accounts_right = {record.account for record in right.records if record.account is not None}
+    ``include_missing`` brings the rows whose account cell is empty in as a group
+    of their own. It is on only when the run has an account column: without one
+    every row has no account, and a group of everything is not an account.
+    """
+
+    accounts_left = {record.account for record in left.records}
+    accounts_right = {record.account for record in right.records}
+    if not include_missing:
+        accounts_left.discard(None)
+        accounts_right.discard(None)
     missing_in_b = accounts_left - accounts_right
     missing_in_a = accounts_right - accounts_left
     findings: List[Finding] = []
-    for account in sorted(missing_in_b):
+    for account in sorted(missing_in_b, key=_account_sort_key):
         rows = [record for record in left.records if record.account == account]
         with decimal_policy():
             total = sum(
@@ -158,13 +176,18 @@ def _account_presence_findings(
             Finding(
                 code="account_missing_in_b",
                 severity="difference",
-                key=account,
-                message="account has %d row(s) in a and no file in b; its rows are not listed one by one"
-                % len(rows),
-                detail={"account": account, "rows_a": str(len(rows)), "sum_a": format_decimal(total)},
+                key=account or "",
+                message="account %s has %d row(s) in a and no file in b; its rows are not listed one by one"
+                % (account_label(account), len(rows)),
+                detail={
+                    "account": account or "",
+                    "account_label": account_label(account),
+                    "rows_a": str(len(rows)),
+                    "sum_a": format_decimal(total),
+                },
             )
         )
-    for account in sorted(missing_in_a):
+    for account in sorted(missing_in_a, key=_account_sort_key):
         rows = [record for record in right.records if record.account == account]
         with decimal_policy():
             total = sum(
@@ -174,23 +197,34 @@ def _account_presence_findings(
             Finding(
                 code="account_missing_in_a",
                 severity="difference",
-                key=account,
-                message="account has %d row(s) in b and no file in a; its rows are not listed one by one"
-                % len(rows),
-                detail={"account": account, "rows_b": str(len(rows)), "sum_b": format_decimal(total)},
+                key=account or "",
+                message="account %s has %d row(s) in b and no file in a; its rows are not listed one by one"
+                % (account_label(account), len(rows)),
+                detail={
+                    "account": account or "",
+                    "account_label": account_label(account),
+                    "rows_b": str(len(rows)),
+                    "sum_b": format_decimal(total),
+                },
             )
         )
     return findings, missing_in_b, missing_in_a
 
 def _balance_findings(
-    left: Prepared, right: Prepared, config: MatchConfig, skip: Optional[set] = None
+    left: Prepared,
+    right: Prepared,
+    config: MatchConfig,
+    skip: Optional[set] = None,
+    include_missing: bool = False,
 ) -> List[Finding]:
     """Per account totals, as a second signal next to row matching."""
 
-    accounts = {record.account for record in left.records if record.account is not None}
-    accounts |= {record.account for record in right.records if record.account is not None}
+    accounts = {record.account for record in left.records}
+    accounts |= {record.account for record in right.records}
+    if not include_missing:
+        accounts.discard(None)
     findings: List[Finding] = []
-    for account in sorted(accounts):
+    for account in sorted(accounts, key=_account_sort_key):
         if skip and account in skip:
             continue
         left_rows = [record for record in left.records if record.account == account]
@@ -205,10 +239,14 @@ def _balance_findings(
                 Finding(
                     code="balance_skipped",
                     severity="note",
-                    key=account,
-                    message="account total not compared because %d row(s) have no usable amount"
-                    % len(skipped),
-                    detail={"account": account, "skipped": str(len(skipped))},
+                    key=account or "",
+                    message="account %s total not compared because %d row(s) have no usable amount"
+                    % (account_label(account), len(skipped)),
+                    detail={
+                        "account": account or "",
+                        "account_label": account_label(account),
+                        "skipped": str(len(skipped)),
+                    },
                 )
             )
             continue
@@ -223,7 +261,8 @@ def _balance_findings(
             )
         within, delta, limit = config.tolerance.within(sum_a, sum_b)
         detail = {
-            "account": account,
+            "account": account or "",
+            "account_label": account_label(account),
             "sum_a": format_decimal(sum_a),
             "sum_b": format_decimal(sum_b),
             "delta": format_decimal(delta),
@@ -235,8 +274,9 @@ def _balance_findings(
                 Finding(
                     code="balance_ok",
                     severity="note",
-                    key=account,
-                    message="account totals agree within %s" % format_decimal(limit),
+                    key=account or "",
+                    message="account %s totals agree within %s"
+                    % (account_label(account), format_decimal(limit)),
                     detail=detail,
                 )
             )
@@ -245,9 +285,9 @@ def _balance_findings(
                 Finding(
                     code="balance_mismatch",
                     severity="difference",
-                    key=account,
-                    message="account totals differ by %s, outside the %s tolerance"
-                    % (format_decimal(delta), format_decimal(limit)),
+                    key=account or "",
+                    message="account %s totals differ by %s, outside the %s tolerance"
+                    % (account_label(account), format_decimal(delta), format_decimal(limit)),
                     detail=detail,
                 )
             )

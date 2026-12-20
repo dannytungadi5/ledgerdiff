@@ -30,7 +30,7 @@ python3 -m unittest discover -s tests -t .
 
 <!-- evidence:tests:start -->
 
-252 tests, about 15 seconds.
+258 tests, about 21 seconds.
 
 <!-- evidence:tests:end -->
 
@@ -46,18 +46,22 @@ It runs the suite, reconciles the example ledgers, throws a hostile input at the
 
 ## Verification and benchmark results
 
-The table below is generated from `evidence.json`, which one run wrote, so it cannot drift from the run. The record also carries the commit it was taken from, whether the working tree was clean, and a fingerprint of every file in it, so the numbers are tied to a tree rather than to a session. `python3 verify.py` re-runs the suite on the tree it is given and fails when the recorded run no longer describes that tree, and `python3 record_evidence.py --fingerprint` prints the fingerprint of a checkout, so the claim can be checked without trusting this page. The run was made from a fresh clone in a new virtual environment with no packages installed, and the date, window and Python version it used are in the table and in `RESULTS.md`.
+The table below is generated from `evidence.json`, which one run wrote, so it cannot drift from the run. The record also names the commit the numbers were measured on, whether that working tree was clean, the files that differed if it was not, and a fingerprint of the tree.
+
+The fingerprint covers every file git reports in the checkout, except three: `README.md` and `RESULTS.md`, which are rendered from the record, and `evidence.json`, which carries the fingerprint. Those three are outside it on purpose, so the fingerprint of the commit that publishes the numbers equals the fingerprint of the commit they were measured on. `python3 record_evidence.py --fingerprint` prints the fingerprint of any checkout, and `python3 verify.py` fails when the recorded commit is not in the history of the tree it is run on, or when the fingerprint has moved.
+
+What that does not prove, stated plainly: the suite count is re-run by `verify.py`, but the benchmark, the fuzz run and their timings are values from the record, not re-measured on the spot; the CI workflow runs the same four commands on the same tree, and its runs are linked in `RESULTS.md`. A decision id proves the identity of a key group across runs, not that the contents of that group are unchanged. Byte-identical output under shuffled rows is checked for the cases in the suite, not proven for every input.
 
 <!-- evidence:table:start -->
 
 | Item | Command | What the last run measured |
 | ---- | ------- | -------------------------- |
-| Test suite | `python3 -m unittest discover -s tests -t .` | 252 discovered, 252 ran, 252 passed, 0 failed, 0 errors, 0 skipped, 14.948 s |
-| Self verification | `python3 verify.py` | 6/6 checks passed, 0 failed, 252 tests ran |
-| Benchmark | `python3 benchmark.py` | 20000 rows against 19626 rows, 1197 differences, 2.600 s, peak memory 123.1 MiB |
-| Fuzz run | `python3 fuzz.py --cases 300` | 300 cases from 7 corpus files, 0 crashes, 0 timeouts, 19.013 s |
+| Test suite | `python3 -m unittest discover -s tests -t .` | 258 discovered, 258 ran, 258 passed, 0 failed, 0 errors, 0 skipped, 21.474 s |
+| Self verification | `python3 verify.py` | 6/6 checks passed, 0 failed, 258 tests ran |
+| Benchmark | `python3 benchmark.py` | 20000 rows against 19626 rows, 1197 differences, 2.309 s, peak memory 122.8 MiB |
+| Fuzz run | `python3 fuzz.py --cases 300` | 300 cases from 7 corpus files, 0 crashes, 0 timeouts, 16.491 s |
 
-Measured on 2026-12-20, 08:47 to 08:49 UTC, Python 3.10.12, on the tree with fingerprint `cc7535aa2aafe1cc7595ab09cd0b1901f97b90f7`, taken from commit `091cb5101825` with 26 file(s) changed on top of it, which are the files this page was published with.
+Measured on 2026-12-20, 09:13 to 09:15 UTC, Python 3.10.12, on the tree with fingerprint `78344c7c93679d03f641b1ad5a45532063a33a02`, taken from commit `e45f3a870952` with a clean working tree.
 
 <!-- evidence:table:end -->
 
@@ -144,6 +148,8 @@ When all of that holds, the extra row gets a `possible_double_post` note naming 
 A ledger often holds several accounts, and the comparison can take that into account in two ways. With two single files, `--account-column account` matches rows only inside the same account value. With two directories, each file is one account and the account id is the file name without its extension, so `left/ACC-1.csv` is compared with `right/ACC-1.csv`. An account with no counterpart on the other side is reported once as `account_missing_in_b` or `account_missing_in_a`, with its row count and total, instead of being treated as zero rows; its rows are not listed one by one. A directory on one side and a file on the other is a usage error. Every file in a directory is read with the same `--delimiter` and `--encoding`, and the report gives the row and repair totals for the whole directory plus the same numbers per file, so the summary cannot describe only the first account.
 
 With `--account-column`, the tool also compares the total of each account value on both sides: `balance_mismatch` is a difference, `balance_ok` is a note. The totals check is the second signal, and it catches what row level tolerance can absorb: three rows each 0.40 above the other side are each inside a 0.50 tolerance, while their account total is 1.20 out. `--no-balance-check` turns it off.
+
+A row whose account cell is empty is not an account: it forms its own group, printed as `<no account>`, and it is never merged with a named account, not even one literally called `unknown`. Its money still counts in that group's total, and the row keeps its file and line in the unreadable rows list.
 
 ## Tolerance
 
@@ -309,38 +315,38 @@ Files
     repairs: none
 
 Differences: 4
-   1. amount_outside_tolerance   key=TX-1002  decision=d36e78f8d  (a line 3 b line 3)
+   1. amount_outside_tolerance   key=TX-1002  decision=d24f36b50  (a line 3 b line 3)
       amounts differ by 0.05, outside the 0 tolerance
       amount_a=340.50 amount_b=340.55 delta=0.05 tolerance=0
-   2. only_in_a                  key=TX-1003  decision=dce85c54b  (a line 4)
+   2. only_in_a                  key=TX-1003  decision=dceeb846b  (a line 4)
       present only in examples/ledger_a.csv
       account= amount=90.00 date=2026-01-04
-   3. duplicate_count_mismatch   key=TX-1006  decision=dbf984aac
+   3. duplicate_count_mismatch   key=TX-1006  decision=d1d0bc09a
       identical rows appear 2 time(s) in examples/ledger_a.csv but 1 time(s) in examples/ledger_b.csv
       count_a=2 count_b=1
-   4. only_in_b                  key=TX-1004  decision=d1df62a48  (b line 4)
+   4. only_in_b                  key=TX-1004  decision=d54bfe9ef  (b line 4)
       present only in examples/ledger_b.csv
       account= amount=90.00 date=2026-01-04
 
 Notes: 1
-   1. day_precision              key=TX-1007  decision=de1242ffe  (a line 8 b line 7)
+   1. day_precision              key=TX-1007  decision=de611b0f7  (a line 8 b line 7)
       one side is a date and the other a timestamp; compared on the UTC day
       date_a=2026-01-07 date_b=2026-01-07T09:00:00+07:00
 
 Decisions: 7
-  ddd797089  key=TX-1001  paired=1 identical=1 only_in_a=0 only_in_b=0
+  d0f00b8d2  key=TX-1001  paired=1 identical=1 only_in_a=0 only_in_b=0
     a line 2    <-> b line 2     identical
-  d36e78f8d  key=TX-1002  paired=1 identical=0 only_in_a=0 only_in_b=0
+  d24f36b50  key=TX-1002  paired=1 identical=0 only_in_a=0 only_in_b=0
     a line 3    <-> b line 3   
-  dce85c54b  key=TX-1003  paired=0 identical=0 only_in_a=1 only_in_b=0
+  dceeb846b  key=TX-1003  paired=0 identical=0 only_in_a=1 only_in_b=0
     a line 4    only in a
-  dc4d9c207  key=TX-1005  paired=1 identical=1 only_in_a=0 only_in_b=0
+  d8366bf07  key=TX-1005  paired=1 identical=1 only_in_a=0 only_in_b=0
     a line 5    <-> b line 5     identical
-  dbf984aac  key=TX-1006  paired=1 identical=1 only_in_a=0 only_in_b=0
+  d1d0bc09a  key=TX-1006  paired=1 identical=1 only_in_a=0 only_in_b=0
     a line 6    <-> b line 6     identical
-  de1242ffe  key=TX-1007  paired=1 identical=1 only_in_a=0 only_in_b=0
+  de611b0f7  key=TX-1007  paired=1 identical=1 only_in_a=0 only_in_b=0
     a line 8    <-> b line 7     identical
-  d1df62a48  key=TX-1004  paired=0 identical=0 only_in_a=0 only_in_b=1
+  d54bfe9ef  key=TX-1004  paired=0 identical=0 only_in_a=0 only_in_b=1
     b line 4    only in b
 
 Summary: 5 row(s) matched, 4 difference(s), 1 note(s), exit code 1
