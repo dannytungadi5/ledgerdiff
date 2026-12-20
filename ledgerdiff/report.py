@@ -9,7 +9,7 @@ from typing import Dict, List, Optional, Sequence
 
 from . import __version__
 from .matching import Finding, MatchConfig, MatchResult, Prepared
-from .model import format_decimal
+from .model import escape_text, format_decimal
 from .status import exit_code_for
 
 
@@ -142,23 +142,7 @@ def _file_lines(view: SideView, label: str) -> List[str]:
 def _safe(text: str) -> str:
     """Keep control characters from reaching a terminal."""
 
-    out = []
-    for char in text:
-        if char in "\n\t":
-            out.append(" ")
-        elif ord(char) < 32 or ord(char) == 127:
-            out.append("\\x%02x" % ord(char))
-        elif unicodedata.category(char) in ("Cf", "Co", "Cs"):
-            out.append("\\u%04x" % ord(char))
-        else:
-            out.append(char)
-    return "".join(out)
-
-
-def escape_text(text: str) -> str:
-    """Public form of the report escaping, for any line printed to a terminal."""
-
-    return _safe(text)
+    return escape_text(text)
 
 
 def _where(finding: Finding) -> str:

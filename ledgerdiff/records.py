@@ -14,7 +14,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 from .csvio import read_table
 from .dates import DateOrder, ParsedDate, infer_date_order, parse_date
-from .model import InputError, Repair, Table, canonical_decimal, normalize_header
+from .model import InputError, Repair, Table, canonical_decimal, normalize_header, escape_text
 from .numbers import NumberFormat, infer_number_format, parse_amount
 
 @dataclass
@@ -57,12 +57,29 @@ def _clean_key(value: str) -> str:
 def _clean_value(value: str) -> str:
     return " ".join((value or "").split())
 
+_ROLE_FLAGS = {
+    "key": "--key",
+    "amount": "--amount",
+    "date": "--date",
+    "account": "--account-column",
+    "compare": "--compare",
+}
+
+
 def _require_column(table: Table, name: str, role: str) -> int:
     index = table.index_of(name)
     if index is None:
+        present = ", ".join(escape_text(column) for column in table.header) or "none"
         raise InputError(
-            "%s: %s column %r not found; columns present: %s"
-            % (table.path, role, name, ", ".join(table.header))
+            "%s: %s column %r not found; columns present: %s. Pass %s to name the "
+            "column this file uses"
+            % (
+                escape_text(table.path),
+                role,
+                escape_text(name),
+                present,
+                _ROLE_FLAGS.get(role, "--" + role),
+            )
         )
     return index
 
@@ -144,11 +161,11 @@ def prepare_table(
         if account_index is not None:
             account = _clean_key(row.values[account_index])
             if account == "":
-                # An empty account cell is not an account called "unknown": the
-                # two must never share a balance group, so the row keeps no
-                # account at all and is reported as such.
+                # An empty account cell is not an account called "unknown", and
+                # it is not a defect in the row either: the row keeps no
+                # account, is grouped with the other empty cells, and the run
+                # says once how many rows that group holds.
                 account = None
-                problems.append("missing_account")
 
         values = {
             normalize_header(name): _clean_value(table.value_at(row, name))

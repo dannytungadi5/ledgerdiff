@@ -43,8 +43,6 @@ def account_label(account: Optional[str]) -> str:
 
 
 def _problem_message(problem: str) -> str:
-    if problem == "missing_account":
-        return "row has an empty account value"
     if problem == "missing_key":
         return "row has an empty key value"
     if problem == "unparseable_amount":
@@ -197,7 +195,7 @@ def _account_presence_findings(
                 code="account_missing_in_b",
                 severity="difference",
                 key=account or "",
-                message="account %s has %d row(s) in a and no file in b; its rows are not listed one by one"
+                message="account %s has %d row(s) in a and no rows in b; its rows are not listed one by one"
                 % (account_label(account), rows),
                 detail={
                     "account": account or "",
@@ -214,7 +212,7 @@ def _account_presence_findings(
                 code="account_missing_in_a",
                 severity="difference",
                 key=account or "",
-                message="account %s has %d row(s) in b and no file in a; its rows are not listed one by one"
+                message="account %s has %d row(s) in b and no rows in a; its rows are not listed one by one"
                 % (account_label(account), rows),
                 detail={
                     "account": account or "",

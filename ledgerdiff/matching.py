@@ -536,6 +536,28 @@ def match(
     for finding in presence_findings:
         result.findings.append(finding)
         stats[finding.code] += 1
+    if config.account_column:
+        empty_a = sum(1 for record in clean_left if record.account is None)
+        empty_b = sum(1 for record in clean_right if record.account is None)
+        if empty_a or empty_b:
+            result.findings.append(
+                Finding(
+                    code="empty_account",
+                    severity="note",
+                    key="",
+                    message=(
+                        "%d row(s) in a and %d row(s) in b have an empty account "
+                        "value; they are grouped as <no account> and compared with "
+                        "each other" % (empty_a, empty_b)
+                    ),
+                    detail={
+                        "account": "",
+                        "account_label": "<no account>",
+                        "rows_a": str(empty_a),
+                        "rows_b": str(empty_b),
+                    },
+                )
+            )
     missing = missing_in_b | missing_in_a
 
     groups_left: Dict[Tuple[str, ...], List[Record]] = {}

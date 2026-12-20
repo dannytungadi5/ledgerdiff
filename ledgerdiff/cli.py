@@ -558,15 +558,19 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             raise UsageError(
                 "in directory mode each file is one account; --account-column is for single files"
             )
-        if not left_is_dir:
-            refusal = budget.check(
-                budget.input_bytes((args.left, args.right)),
-                bool(config.account_column),
-                budget.available_bytes(),
-                allow=args.ignore_memory_guard,
-            )
-            if refusal is not None:
-                raise InputError(refusal)
+        if left_is_dir:
+            total_bytes, total_rows = budget.directory_files((args.left, args.right))
+        else:
+            total_bytes, total_rows = budget.measure((args.left, args.right))
+        refusal = budget.check(
+            total_bytes,
+            total_rows,
+            bool(config.account_column),
+            budget.available_bytes(),
+            allow=args.ignore_memory_guard,
+        )
+        if refusal is not None:
+            raise InputError(refusal)
         if left_is_dir:
             left = prepare_directory(
                 args.left,
@@ -670,6 +674,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 )
                 + "\n"
             )
+    except MemoryError:
+        _silence_stdout()
+        sys.stderr.write(
+            "ledgerdiff: this pair did not fit in the memory this machine has; "
+            "nothing was reported rather than a partial report. Compare a smaller "
+            "pair, or free memory and run it again. --ignore-memory-guard runs a "
+            "pair the estimate would have refused, but it cannot make the memory "
+            "appear\n"
+        )
+        return EXIT_INPUT
     except UsageError as error:
         sys.stderr.write("ledgerdiff: %s\n" % error.message)
         return EXIT_USAGE
