@@ -1,6 +1,6 @@
 # Results
 
-Everything below was produced on 2026-12-20 at 07:08 UTC from a fresh clone of this repository, in a newly created virtual environment, with no packages installed beyond the two that a new virtual environment already contains.
+Everything below was produced on 2026-12-20 between 07:08 and 07:09 UTC from a fresh clone of this repository, in a newly created virtual environment, with no packages installed beyond the two that a new virtual environment already contains.
 
 ```
 git clone https://github.com/dannytungadi5/ledgerdiff
@@ -10,7 +10,7 @@ python3 -m venv .venv
 
 | Item | Value |
 | ---- | ----- |
-| Date of run | 2026-12-20, 07:08 UTC |
+| Date of run | 2026-12-20, 07:08 to 07:09 UTC |
 | Python | 3.10.12 |
 | Platform | Linux-7.3.4-x86_64-with-glibc2.35 |
 | Packages installed for the run | none (pip and setuptools only, as a new virtual environment has) |
@@ -54,7 +54,7 @@ python3 verify.py
 Output:
 
 ```
-LedgerDiff self verification 2026-12-20T07:04:49+00:00
+LedgerDiff self verification 2026-12-20T07:09:23+00:00
 
 [pass] test suite               159 tests ran, 159 passed, 0 failed, 0 skipped
 [pass] example reconciliation   4 differences, exit code 1, reasons amount_outside_tolerance, duplicate_count_mismatch, only_in_a, only_in_b
