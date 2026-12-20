@@ -7,23 +7,30 @@ estimate is therefore a sum of two measured terms, the rows parsed and the bytes
 read, plus the floor every run pays for the interpreter.
 
 Each line below is one run of the tool on this machine, and every peak in it is
-that run's own, measured in a child process of its own. The row count is rows in
-one of the two files, so 200,000 means 400,000 rows read in all; the input column
-is the size the files actually measured, header included, with the files it covers; the shape name says how wide the rows were written, which is why the figure is not the product of that width and the row count; a dash means that path
-was not run for that shape, because a single-account pair has nothing to split.
+that run's own, measured in a child process of its own.
 
-    shape (rows per side)                      input            whole-file peak   partitioned peak
-    16-byte rows, 60,000                       2.5 MB, both          322.8 MiB                 -
-    16-byte rows, 200,000                      8.4 MB, both        1,042.3 MiB                 -
-    16-byte rows, 40 accounts, 200,000         8.4 MB, both        1,066.6 MiB         759.1 MiB
-    28-byte rows, one account, 100,000         5.6 MB, both          542.1 MiB                 -
-    28-byte rows, 40 accounts, 100,000         5.6 MB, both          542.1 MiB         389.6 MiB
-    186-byte rows, one account, 100,000       37.2 MB, both          647.0 MiB                 -
-    186-byte rows, 40 accounts, 100,000       37.2 MB, both          646.9 MiB         491.3 MiB
-    70-byte rows, 40 accounts, 300,000        20.9 MB, one         1,588.9 MiB       1,160.9 MiB
-    16-byte rows, 200,000, dates 20260101      3.2 MB, both          527.0 MiB                 -
-    16-byte rows, 200,000, dates 1/1/26        3.2 MB, both      634.8-635.1 MiB                 -
-    the example pair, 4 rows a side, 582 bytes                           19.3 MiB                 -
+Every row count is rows in one of the two files, so 200,000 means 400,000 rows
+read in all. The input column says which files its figure covers: "both" is the
+two files added together, "a side" is one file, and the last line is the whole
+example pair. Sizes are decimal megabytes, 10^6 bytes, which is how the files were
+reported when the runs were made; the peaks are MiB, 2^20 bytes, which is what the
+measuring wrapper prints. The shape name says how wide the rows were written, so
+the input figure is not the product of that width and the row count. A dash means
+that path was not run for that shape, because a single-account pair has nothing to
+split.
+
+    shape (rows per side)                      input bytes          whole-file peak   partitioned peak
+    16-byte rows, 60,000                       2.5 MB both             322.8 MiB                 -
+    16-byte rows, 200,000                      8.4 MB both           1,042.3 MiB                 -
+    16-byte rows, 40 accounts, 200,000         8.4 MB both           1,066.6 MiB         759.1 MiB
+    28-byte rows, one account, 100,000         5.6 MB both             542.1 MiB                 -
+    28-byte rows, 40 accounts, 100,000         5.6 MB both             542.1 MiB         389.6 MiB
+    186-byte rows, one account, 100,000       37.2 MB both             647.0 MiB                 -
+    186-byte rows, 40 accounts, 100,000       37.2 MB both             646.9 MiB         491.3 MiB
+    70-byte rows, 40 accounts, 300,000        20.9 MB a side         1,588.9 MiB       1,160.9 MiB
+    16-byte rows, 100,000, dates 20260101      3.2 MB both             527.0 MiB                 -
+    16-byte rows, 100,000, dates 1/1/26        3.2 MB both         634.8-635.1 MiB                 -
+    the example pair, 4 rows a side, 582 bytes in all                        19.3 MiB                 -
 
 The row counts differ between lines because the first set of runs used 100,000
 rows a side and the shapes added when the row term was fitted used 200,000 and

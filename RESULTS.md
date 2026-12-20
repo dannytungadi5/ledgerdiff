@@ -22,21 +22,21 @@ moved.
 
 | Item | Value |
 | ---- | ----- |
-| Date of run | 2026-12-20, 16:55 to 16:58 UTC |
+| Date of run | 2026-12-20, 17:21 to 17:23 UTC |
 | Python | 3.10.12 |
 | Platform | Linux-7.3.4-x86_64-with-glibc2.35 |
 | Packages installed for the run | none; the tool and the suite import only the standard library |
 | Files installed from this repository | none; the tool is run from the checkout |
-| Commit measured | 75e92400638d1b56e04c68449b5a72a51af0b51a |
+| Commit measured | af0c265fd270aab49a21a5692019724403fe9261 |
 | Working tree at that moment | clean |
-| Tree fingerprint (every file git reports, except this page, RESULTS.md and evidence.json) | `2be610b5f1ec37ed54290422f43cc22f2fc4bc6f` |
-| Tests discovered, run and passed | 328, 328, 328 |
+| Tree fingerprint (every file git reports, except this page, RESULTS.md and evidence.json) | `1b44f9b7c9779a161090ec71cfcaadaa00cba3f1` |
+| Tests discovered, run and passed | 330, 330, 330 |
 | Tests failed, errors, skipped | 0, 0, 0 |
-| Suite duration | 32.172 s |
+| Suite duration | 31.877 s |
 | Self verification | 6/7 checks, 0 failed |
-| Fuzz cases, crashes, timeouts, seconds | 300, 0, 0, 16.225 |
+| Fuzz cases, crashes, timeouts, seconds | 300, 0, 0, 15.820 |
 | Benchmark rows a, rows b, matched, differences | 20000, 19626, 19626, 1197 |
-| Benchmark seconds, peak memory MiB | 2.304, 122.8 |
+| Benchmark seconds, peak memory MiB | 2.267, 122.8 |
 
 <!-- evidence:run:end -->
 
@@ -58,20 +58,20 @@ python3 -m unittest discover -s tests -t .
 Output, last lines:
 
 ```
-........................................................................................................................................................................................................................................................................................................................................
+..........................................................................................................................................................................................................................................................................................................................................
 ----------------------------------------------------------------------
-Ran 328 tests in 32.172s
+Ran 330 tests in 31.877s
 
 OK
 ```
 
-- tests discovered: 328
-- tests run: 328
-- passed: 328
+- tests discovered: 330
+- tests run: 330
+- passed: 330
 - failed: 0
 - errors: 0
 - skipped: 0
-- duration: 32.172 s
+- duration: 31.877 s
 
 <!-- evidence:suite:end -->
 
@@ -90,20 +90,20 @@ python3 verify.py
 Output:
 
 ```
-LedgerDiff self verification 2026-12-20T16:57:48+00:00
+LedgerDiff self verification 2026-12-20T17:23:21+00:00
 
 record = the check compares against the recorded run in evidence.json
 local  = the check measures this checkout only and has no recorded counterpart
 
-[pass] test suite               record 328 tests ran, 328 passed, 0 failed, 0 skipped
+[pass] test suite               record 330 tests ran, 330 passed, 0 failed, 0 skipped
 [pass] example reconciliation   local  4 differences, exit code 1, reasons amount_outside_tolerance, duplicate_count_mismatch, only_in_a, only_in_b
 [pass] hostile input            local  exit code 3, no traceback: True
 [pass] README example output    local  the README example block matches this run line for line
-[pass] counts vs the record     record the 328 tests this run counted are the 328 the record holds
+[pass] counts vs the record     record the 330 tests this run counted are the 330 the record holds
 [skip] checkout vs the record   record this working tree has 3 uncommitted file(s) (README.md, RESULTS.md, evidence.json), so it is not the tree the record describes; the checks that re-measure the code still ran
 [pass] docs vs the record       record README.md and RESULTS.md match evidence.json
 
-Result: 6/7 checks passed, 0 failed, 1 skipped, 328 tests ran
+Result: 6/7 checks passed, 0 failed, 1 skipped, 330 tests ran
 Compared against the record: 4 of 7 checks. The other 3 measure this checkout only.
 ```
 
@@ -140,7 +140,7 @@ bytes in b: 623712
 matched rows: 19626
 differences: 1197
 notes: 0
-seconds: 2.304
+seconds: 2.267
 peak memory MiB: 122.8
 exit code: 1
 ```
@@ -168,7 +168,7 @@ cases: 300
 crashes: 0
 timeouts: 0
 exit codes: 0 x6, 1 x45, 3 x249
-seconds: 16.225
+seconds: 15.820
 ```
 
 <!-- evidence:fuzz:end -->

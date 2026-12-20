@@ -1,47 +1,48 @@
 {
   "run": {
     "date": "2026-12-20",
-    "window": "16:55 to 16:58 UTC",
+    "window": "17:21 to 17:23 UTC",
     "python": "3.10.12",
     "platform": "Linux-7.3.4-x86_64-with-glibc2.35",
-    "commit": "75e92400638d1b56e04c68449b5a72a51af0b51a",
+    "commit": "af0c265fd270aab49a21a5692019724403fe9261",
     "clean": true,
     "changed_files": [],
-    "tree_fingerprint": "2be610b5f1ec37ed54290422f43cc22f2fc4bc6f",
+    "tree_fingerprint": "1b44f9b7c9779a161090ec71cfcaadaa00cba3f1",
     "ci_workflow": "https://github.com/dannytungadi5/ledgerdiff/actions/workflows/verify.yml"
   },
   "tests": {
-    "discovered": 328,
-    "run": 328,
-    "passed": 328,
+    "discovered": 330,
+    "run": 330,
+    "passed": 330,
     "failed": 0,
     "errors": 0,
     "skipped": 0,
-    "seconds": 32.172,
-    "tail": "........................................................................................................................................................................................................................................................................................................................................\n----------------------------------------------------------------------\nRan 328 tests in 32.172s\n\nOK"
+    "seconds": 31.877,
+    "tail": "..........................................................................................................................................................................................................................................................................................................................................\n----------------------------------------------------------------------\nRan 330 tests in 31.877s\n\nOK"
   },
   "verify": {
     "checks": 7,
     "passed": 6,
     "failed": 0,
-    "skipped": 0,
-    "output": "LedgerDiff self verification 2026-12-20T16:57:48+00:00\n\nrecord = the check compares against the recorded run in evidence.json\nlocal  = the check measures this checkout only and has no recorded counterpart\n\n[pass] test suite               record 328 tests ran, 328 passed, 0 failed, 0 skipped\n[pass] example reconciliation   local  4 differences, exit code 1, reasons amount_outside_tolerance, duplicate_count_mismatch, only_in_a, only_in_b\n[pass] hostile input            local  exit code 3, no traceback: True\n[pass] README example output    local  the README example block matches this run line for line\n[pass] counts vs the record     record the 328 tests this run counted are the 328 the record holds\n[skip] checkout vs the record   record this working tree has 3 uncommitted file(s) (README.md, RESULTS.md, evidence.json), so it is not the tree the record describes; the checks that re-measure the code still ran\n[pass] docs vs the record       record README.md and RESULTS.md match evidence.json\n\nResult: 6/7 checks passed, 0 failed, 1 skipped, 328 tests ran\nCompared against the record: 4 of 7 checks. The other 3 measure this checkout only."
+    "skipped": 1,
+    "tests_ran": 330,
+    "output": "LedgerDiff self verification 2026-12-20T17:23:21+00:00\n\nrecord = the check compares against the recorded run in evidence.json\nlocal  = the check measures this checkout only and has no recorded counterpart\n\n[pass] test suite               record 330 tests ran, 330 passed, 0 failed, 0 skipped\n[pass] example reconciliation   local  4 differences, exit code 1, reasons amount_outside_tolerance, duplicate_count_mismatch, only_in_a, only_in_b\n[pass] hostile input            local  exit code 3, no traceback: True\n[pass] README example output    local  the README example block matches this run line for line\n[pass] counts vs the record     record the 330 tests this run counted are the 330 the record holds\n[skip] checkout vs the record   record this working tree has 3 uncommitted file(s) (README.md, RESULTS.md, evidence.json), so it is not the tree the record describes; the checks that re-measure the code still ran\n[pass] docs vs the record       record README.md and RESULTS.md match evidence.json\n\nResult: 6/7 checks passed, 0 failed, 1 skipped, 330 tests ran\nCompared against the record: 4 of 7 checks. The other 3 measure this checkout only."
   },
   "fuzz": {
     "cases": 300,
     "corpus_files": 7,
     "crashes": 0,
     "timeouts": 0,
-    "seconds": 16.225,
-    "output": "seed: 11\ncorpus files: 7\ncases: 300\ncrashes: 0\ntimeouts: 0\nexit codes: 0 x6, 1 x45, 3 x249\nseconds: 16.225"
+    "seconds": 15.82,
+    "output": "seed: 11\ncorpus files: 7\ncases: 300\ncrashes: 0\ntimeouts: 0\nexit codes: 0 x6, 1 x45, 3 x249\nseconds: 15.820"
   },
   "benchmark": {
     "rows_a": 20000,
     "rows_b": 19626,
     "matched": 19626,
     "differences": 1197,
-    "seconds": 2.304,
+    "seconds": 2.267,
     "peak_memory_mib": 122.8,
-    "output": "seed: 7\nrows in a: 20000\nrows in b: 19626\nbytes in a: 635599\nbytes in b: 623712\nmatched rows: 19626\ndifferences: 1197\nnotes: 0\nseconds: 2.304\npeak memory MiB: 122.8\nexit code: 1"
+    "output": "seed: 7\nrows in a: 20000\nrows in b: 19626\nbytes in a: 635599\nbytes in b: 623712\nmatched rows: 19626\ndifferences: 1197\nnotes: 0\nseconds: 2.267\npeak memory MiB: 122.8\nexit code: 1"
   }
 }

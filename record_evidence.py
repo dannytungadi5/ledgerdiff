@@ -161,17 +161,31 @@ def _measure_benchmark() -> dict:
     }
 
 
+SUMMARY = re.compile(
+    r"Result: (\d+)/(\d+) checks passed, (\d+) failed, (\d+) skipped, (\d+) tests ran"
+)
+
+
 def _measure_verify() -> dict:
+    """The counts verify printed, read from its own summary line.
+
+    The transcript also holds the suite's line, "N tests ran, N passed, 0 failed,
+    0 skipped", so a search over the whole transcript can read the suite's skip
+    count where the verification's own count was meant. The summary line is
+    matched as a whole, which is the only place the verification's numbers are.
+    """
+
     output = _run([sys.executable, "verify.py"]).strip("\n")
-    checks = _first(r"Result: \d+/(\d+) checks", output, int)
-    passed = _first(r"Result: (\d+)/", output, int)
-    failed = _first(r"checks passed, (\d+) failed", output, int)
-    skipped = _first(r"failed, (\d+) skipped", output, int, default=0)
+    found = SUMMARY.search(output)
+    if not found:
+        raise SystemExit("verify.py printed no summary line:\n%s" % output[-400:])
+    passed, checks, failed, skipped, ran = (int(group) for group in found.groups())
     return {
         "checks": checks,
         "passed": passed,
         "failed": failed,
         "skipped": skipped,
+        "tests_ran": ran,
         "output": output,
     }
 
