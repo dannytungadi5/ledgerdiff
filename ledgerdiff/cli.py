@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -10,7 +11,6 @@ from typing import List, Optional, Sequence
 
 from . import __version__
 from .csvio import read_table
-from .findings import has_unreadable_values
 from .matching import (
     MatchConfig,
     Tolerance,
@@ -21,11 +21,14 @@ from .matching import (
 )
 from .model import InputError, UsageError
 from .report import render_json, render_text
-
-EXIT_OK = 0
-EXIT_DIFFERENCES = 1
-EXIT_USAGE = 2
-EXIT_INPUT = 3
+from .status import (
+    EXIT_DIFFERENCES,
+    EXIT_INPUT,
+    EXIT_OK,
+    EXIT_OUTPUT,
+    EXIT_USAGE,
+    exit_code_for,
+)
 
 MAX_TOLERANCE = Decimal("1000000000000")
 MAX_RELATIVE_PERCENT = Decimal("1000")
@@ -258,6 +261,26 @@ def _config_from_args(args: argparse.Namespace) -> MatchConfig:
     )
 
 
+def _silence_stdout() -> None:
+    """Point stdout at the null device after a failed write.
+
+    The interpreter flushes stdout again on the way out; without this, that
+    second failure would replace the status this function returns.
+    """
+
+    try:
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(devnull, sys.stdout.fileno())
+        os.close(devnull)
+    except (OSError, ValueError):
+        pass
+
+
+def _write(text: str) -> None:
+    sys.stdout.write(text)
+    sys.stdout.flush()
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -290,6 +313,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 thousands_separator=args.thousands_separator,
                 delimiter=delimiter,
                 encoding=args.encoding,
+                max_bytes=args.max_bytes,
+                max_rows=args.max_rows,
             )
             right = prepare_directory(
                 args.right,
@@ -299,6 +324,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 thousands_separator=args.thousands_separator,
                 delimiter=delimiter,
                 encoding=args.encoding,
+                max_bytes=args.max_bytes,
+                max_rows=args.max_rows,
             )
         else:
             left = prepare_table(
@@ -334,13 +361,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     "ledgerdiff: key %r was not found in either file\n" % args.explain_key
                 )
                 return EXIT_INPUT
-            sys.stdout.write("\n".join(lines) + "\n")
+            _write("\n".join(lines) + "\n")
             return EXIT_OK
         result = match(left, right, config)
         if args.format == "json":
-            sys.stdout.write(render_json(result, config, left, right) + "\n")
+            _write(render_json(result, config, left, right) + "\n")
         else:
-            sys.stdout.write(
+            _write(
                 render_text(
                     result,
                     config,
@@ -357,13 +384,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     except InputError as error:
         sys.stderr.write("ledgerdiff: %s\n" % error.message)
         return EXIT_INPUT
-    except BrokenPipeError:  # pragma: no cover - only when piping into head
-        sys.stderr.write("ledgerdiff: the report could not be written to the output stream\n")
-        return EXIT_INPUT
+    except (BrokenPipeError, OSError) as error:
+        _silence_stdout()
+        sys.stderr.write("ledgerdiff: the report could not be written (%s)\n" % error)
+        return EXIT_OUTPUT
 
-    if has_unreadable_values(result.findings):
-        return EXIT_INPUT
-    return EXIT_DIFFERENCES if result.differences else EXIT_OK
+    return exit_code_for(result)
 
 
 if __name__ == "__main__":  # pragma: no cover

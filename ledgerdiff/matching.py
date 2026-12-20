@@ -104,7 +104,9 @@ class MatchResult:
     findings: List[Finding] = field(default_factory=list)
     stats: Dict[str, int] = field(default_factory=dict)
     compared_columns: List[str] = field(default_factory=list)
+    compared_keys: List[str] = field(default_factory=list)
     ignored_columns: List[str] = field(default_factory=list)
+    column_names: Dict[str, str] = field(default_factory=dict)
 
     @property
     def differences(self) -> List[Finding]:
@@ -114,70 +116,107 @@ class MatchResult:
     def notes(self) -> List[Finding]:
         return [finding for finding in self.findings if finding.severity == "note"]
 
-def _headers(prepared: Prepared) -> List[str]:
+def _header_map(prepared: Prepared) -> Dict[str, str]:
+    """Canonical column name to the spelling this side uses for it."""
+
     if prepared.parts:
-        seen: List[str] = []
+        mapping: Dict[str, str] = {}
         for part in prepared.parts:
-            for column in part.table.header:
-                if column not in seen:
-                    seen.append(column)
-        return seen
-    return list(prepared.table.header)
+            for canonical, display in part.header_map.items():
+                mapping.setdefault(canonical, display)
+        return mapping
+    return dict(prepared.header_map)
 
 
 def _harmonise_columns(
     left: Prepared, right: Prepared, config: MatchConfig
-) -> Tuple[List[str], List[Finding], List[str]]:
-    """Work out which columns can be compared across both sides."""
+) -> Tuple[List[str], List[str], List[Finding], List[str]]:
+    """Work out which columns can be compared across both sides.
 
-    left_headers = _headers(left)
-    right_headers = _headers(right)
+    Columns are matched on their canonical name, so a difference in
+    capitalisation or spacing is not a difference in schema, and the spelling
+    each file uses is what the report shows. A column that only some files
+    carry is a schema fact about those files, not an empty cell.
+    """
+
+    left_map = _header_map(left)
+    right_map = _header_map(right)
     reserved = {normalize_header(name) for name in config.key_columns}
     reserved |= {normalize_header(config.amount_column), normalize_header(config.date_column)}
 
     if config.compare_all:
         wanted: List[str] = []
-        for column in left_headers + right_headers:
-            if normalize_header(column) in reserved or column in wanted:
+        for canonical in list(left_map) + list(right_map):
+            if canonical in reserved or canonical in wanted:
                 continue
-            wanted.append(column)
+            wanted.append(canonical)
     else:
-        wanted = list(config.compare_columns)
+        wanted = []
+        for name in config.compare_columns:
+            canonical = normalize_header(name)
+            if canonical and canonical not in wanted:
+                wanted.append(canonical)
 
+    compared_keys: List[str] = []
     compared: List[str] = []
     findings: List[Finding] = []
-    for column in wanted:
-        in_left = column in left_headers
-        in_right = column in right_headers
+    for canonical in wanted:
+        display = left_map.get(canonical) or right_map.get(canonical) or canonical
+        in_left = canonical in left_map
+        in_right = canonical in right_map
         if in_left and in_right:
-            compared.append(column)
+            compared_keys.append(canonical)
+            compared.append(display)
             continue
-        code = "column_missing_in_b" if in_left else "column_missing_in_a"
         side = "a" if in_left else "b"
+        code = "column_missing_in_b" if in_left else "column_missing_in_a"
         findings.append(
             Finding(
                 code=code,
                 severity="difference",
-                key=column,
+                key=display,
                 message="column %r exists in %s but not on the other side, so it cannot be compared"
-                % (column, side),
-                detail={"column": column, "side": side},
+                % (display, side),
+                detail={"column": display, "side": side},
             )
         )
 
+    for side, prepared, side_map in (("a", left, left_map), ("b", right, right_map)):
+        if not prepared.parts:
+            continue
+        for part in prepared.parts:
+            for canonical in compared_keys:
+                if canonical in part.header_map:
+                    continue
+                display = side_map.get(canonical) or canonical
+                findings.append(
+                    Finding(
+                        code="column_missing_in_file",
+                        severity="difference",
+                        key=display,
+                        message="column %r is compared on other files but %s does not have it"
+                        % (display, part.table.path),
+                        detail={
+                            "column": display,
+                            "side": side,
+                            "file": part.table.path,
+                        },
+                    )
+                )
+
     flagged = {finding.detail["column"] for finding in findings}
     ignored = [
-        column
-        for column in left_headers + right_headers
-        if normalize_header(column) not in reserved
-        and column not in compared
-        and column not in flagged
+        display
+        for canonical, display in list(left_map.items()) + list(right_map.items())
+        if canonical not in reserved
+        and canonical not in compared_keys
+        and display not in flagged
     ]
     unique_ignored: List[str] = []
     for column in ignored:
         if column not in unique_ignored:
             unique_ignored.append(column)
-    return compared, findings, unique_ignored
+    return compared, compared_keys, findings, unique_ignored
 
 
 def _pair_cost(left: Record, right: Record, config: MatchConfig) -> Tuple[Decimal, ...]:
@@ -340,9 +379,13 @@ def match(left: Prepared, right: Prepared, config: MatchConfig) -> MatchResult:
     clean_left = [record for record in left.records if not record.problems]
     clean_right = [record for record in right.records if not record.problems]
 
-    compared_columns, schema_findings, ignored_columns = _harmonise_columns(left, right, config)
+    compared_columns, compared_keys, schema_findings, ignored_columns = _harmonise_columns(
+        left, right, config
+    )
     result.compared_columns = compared_columns
+    result.compared_keys = compared_keys
     result.ignored_columns = ignored_columns
+    result.column_names = {key: name for key, name in zip(compared_keys, compared_columns)}
     for finding in schema_findings:
         result.findings.append(finding)
         stats[finding.code] += 1
@@ -391,7 +434,12 @@ def match(left: Prepared, right: Prepared, config: MatchConfig) -> MatchResult:
                 result.matched += 1
                 stats["identical_pairs"] += 1
                 for finding in _classify(
-                    rows[index], other[index], key_text, config, compared_columns
+                    rows[index],
+                    other[index],
+                    key_text,
+                    config,
+                    compared_keys,
+                    result.column_names,
                 ):
                     result.findings.append(finding)
                     stats[finding.code] += 1
@@ -447,7 +495,12 @@ def match(left: Prepared, right: Prepared, config: MatchConfig) -> MatchResult:
             result.matched += 1
             stats["paired"] += 1
             for finding in _classify(
-                left_record, right_record, key_text, config, compared_columns
+                left_record,
+                right_record,
+                key_text,
+                config,
+                compared_keys,
+                result.column_names,
             ):
                 result.findings.append(finding)
                 stats[finding.code] += 1

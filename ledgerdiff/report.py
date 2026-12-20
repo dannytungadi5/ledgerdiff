@@ -7,8 +7,8 @@ import unicodedata
 from typing import Dict, List, Sequence
 
 from . import __version__
-from .findings import has_unreadable_values
 from .matching import Finding, MatchConfig, MatchResult, Prepared
+from .status import exit_code_for
 
 
 def _repair_summary(prepared: Prepared) -> str:
@@ -26,7 +26,7 @@ def _file_lines(prepared: Prepared, label: str) -> List[str]:
             % (label, _safe(prepared.source or prepared.table.path), len(prepared.parts), total_rows)
         ]
         for part in prepared.parts[:10]:
-            name = part.table.path.rsplit("/", 1)[-1]
+            name = _safe(part.table.path.rsplit("/", 1)[-1])
             counts = part.table.repair_counts()
             line = "    %-28s rows: %d" % (name, len(part.table.rows))
             if counts:
@@ -42,7 +42,7 @@ def _file_lines(prepared: Prepared, label: str) -> List[str]:
         "  %s: %s" % (label, _safe(table.path)),
         "    rows: %d" % len(table.rows),
         "    delimiter: %r, encoding: %s" % (table.delimiter, table.encoding),
-        "    numbers: %s" % prepared.number_format.describe(),
+        "    numbers: %s" % _safe(prepared.number_format.describe()),
         "    dates: %s order%s"
         % (
             prepared.date_order.order,
@@ -141,20 +141,38 @@ def render_text(
     notes = result.notes
     lines: List[str] = []
     lines.append("ledgerdiff %s" % __version__)
-    lines.append("comparing %s with %s" % (left.table.path, right.table.path))
+    lines.append(
+        "comparing %s with %s"
+        % (
+            _safe(left.source or left.table.path),
+            _safe(right.source or right.table.path),
+        )
+    )
     lines.append(
         "key: %s, amount: %s, date: %s"
-        % (", ".join(config.key_columns), config.amount_column, config.date_column)
+        % (
+            _safe(", ".join(config.key_columns)),
+            _safe(config.amount_column),
+            _safe(config.date_column),
+        )
     )
     lines.append("tolerance: %s" % config.tolerance.describe())
     lines.append("date comparison: %s granularity" % config.date_granularity)
     lines.append(
         "compared columns: %s"
-        % (", ".join(result.compared_columns) if result.compared_columns else "none beyond key, amount and date")
+        % (
+            _safe(", ".join(result.compared_columns))
+            if result.compared_columns
+            else "none beyond key, amount and date"
+        )
     )
     lines.append(
         "not compared: %s"
-        % (", ".join(result.ignored_columns) if result.ignored_columns else "none")
+        % (
+            _safe(", ".join(result.ignored_columns))
+            if result.ignored_columns
+            else "none"
+        )
     )
     lines.append("")
     lines.append("Files")
@@ -173,7 +191,7 @@ def render_text(
         lines.extend(_finding_lines(shown_notes, "-"))
         if len(notes) > len(shown_notes):
             lines.append("  ... %d more note(s) not shown" % (len(notes) - len(shown_notes)))
-    exit_code = _exit_code(result)
+    exit_code = exit_code_for(result)
     lines.append("")
     lines.append(
         "Summary: %d row(s) matched, %d difference(s), %d note(s), exit code %d"
@@ -191,12 +209,6 @@ def _finding_dict(finding: Finding) -> Dict[str, object]:
         "message": finding.message,
         "detail": finding.detail,
     }
-
-
-def _exit_code(result: MatchResult) -> int:
-    if has_unreadable_values(result.findings):
-        return 3
-    return 1 if result.differences else 0
 
 
 def render_json(
@@ -278,7 +290,7 @@ def render_json(
             "matched": result.matched,
             "differences": len(differences),
             "notes": len(result.notes),
-            "exit_code": _exit_code(result),
+            "exit_code": exit_code_for(result),
             "codes": {
                 code: count
                 for code, count in result.stats.items()

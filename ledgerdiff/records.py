@@ -14,7 +14,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 from .csvio import read_table
 from .dates import DateOrder, ParsedDate, infer_date_order, parse_date
-from .model import InputError, Repair, Table, canonical_decimal
+from .model import InputError, Repair, Table, canonical_decimal, normalize_header
 from .numbers import NumberFormat, infer_number_format, parse_amount
 
 @dataclass
@@ -32,6 +32,7 @@ class Record:
     problems: List[str] = field(default_factory=list)
     account: Optional[str] = None
     source: Optional[str] = None
+    columns: frozenset = frozenset()
 
     @property
     def key_text(self) -> str:
@@ -48,6 +49,7 @@ class Prepared:
     parts: List["Prepared"] = field(default_factory=list)
     source: Optional[str] = None
     compare_columns: List[str] = field(default_factory=list)
+    header_map: Dict[str, str] = field(default_factory=dict)
 
 def _clean_key(value: str) -> str:
     return " ".join((value or "").split())
@@ -97,6 +99,10 @@ def prepare_table(
     if config.date_order in ("dmy", "mdy"):
         date_order = DateOrder(config.date_order, True, {"forced": 1})
 
+    header_map: Dict[str, str] = {}
+    for column in table.header:
+        header_map.setdefault(normalize_header(column), column)
+
     records: List[Record] = []
     for row in table.rows:
         repairs = list(row.repairs)
@@ -122,7 +128,10 @@ def prepare_table(
                 account = "unknown"
                 problems.append("missing_account")
 
-        values = {name: _clean_value(table.value_at(row, name)) for name in compare_columns}
+        values = {
+            normalize_header(name): _clean_value(table.value_at(row, name))
+            for name in compare_columns
+        }
         all_values = {
             column: _clean_value(row.values[position])
             for position, column in enumerate(table.header)
@@ -141,9 +150,17 @@ def prepare_table(
                 problems=problems,
                 account=account,
                 source=table.path,
+                columns=frozenset(header_map),
             )
         )
-    return Prepared(table, records, number_format, date_order, compare_columns=compare_columns)
+    return Prepared(
+        table,
+        records,
+        number_format,
+        date_order,
+        compare_columns=compare_columns,
+        header_map=header_map,
+    )
 
 def _fingerprint(record: Record) -> Tuple[str, str, Tuple[Tuple[str, str], ...]]:
     amount = canonical_decimal(record.amount)
@@ -163,6 +180,9 @@ def prepare_directory(
     thousands_separator: Optional[str] = None,
     delimiter: Optional[str] = None,
     encoding: Optional[str] = None,
+    max_bytes: int = 64 * 1024 * 1024,
+    max_rows: int = 1000000,
+    max_field_bytes: int = 1024 * 1024,
 ) -> Prepared:
     """Read every file in a directory, one account per file.
 
@@ -173,15 +193,29 @@ def prepare_directory(
     root = Path(path)
     if not root.is_dir():
         raise InputError("%s: is not a directory" % path)
-    files = sorted(
-        child for child in root.iterdir() if child.is_file() and not child.name.startswith(".")
-    )
+    files: List[Path] = []
+    for child in sorted(root.iterdir()):
+        if child.name.startswith("."):
+            continue
+        if not child.is_file():
+            raise InputError(
+                "%s: entry is not a regular file; a directory of ledgers may hold only files"
+                % child
+            )
+        files.append(child)
     if not files:
         raise InputError("%s: no files to read in this directory" % path)
 
     parts: List[Prepared] = []
     for file_path in files:
-        table = read_table(str(file_path), delimiter=delimiter, encoding=encoding)
+        table = read_table(
+            str(file_path),
+            delimiter=delimiter,
+            encoding=encoding,
+            max_bytes=max_bytes,
+            max_rows=max_rows,
+            max_field_bytes=max_field_bytes,
+        )
         part = prepare_table(
             table,
             side,
@@ -197,6 +231,10 @@ def prepare_directory(
 
     records = [record for part in parts for record in part.records]
     first = parts[0]
+    header_map: Dict[str, str] = {}
+    for part in parts:
+        for canonical, display in part.header_map.items():
+            header_map.setdefault(canonical, display)
     return Prepared(
         table=first.table,
         records=records,
@@ -205,4 +243,5 @@ def prepare_directory(
         parts=parts,
         source=str(root),
         compare_columns=list(first.compare_columns),
+        header_map=header_map,
     )

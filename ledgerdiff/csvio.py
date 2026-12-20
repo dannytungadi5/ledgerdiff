@@ -102,9 +102,19 @@ def detect_delimiter(text: str) -> Tuple[str, bool]:
 class _Scanner:
     """Character level CSV scanner that repairs quoting instead of failing."""
 
-    def __init__(self, text: str, delimiter: str) -> None:
+    def __init__(
+        self,
+        text: str,
+        delimiter: str,
+        max_rows: Optional[int] = None,
+        max_field_bytes: Optional[int] = None,
+        path: str = "",
+    ) -> None:
         self.text = text
         self.delimiter = delimiter
+        self.max_rows = max_rows
+        self.max_field_bytes = max_field_bytes
+        self.path = path
         self.index = 0
         self.length = len(text)
         self.line_number = 1
@@ -139,7 +149,16 @@ class _Scanner:
         return self
 
     def _end_field(self) -> None:
-        self.fields.append("".join(self.buffer))
+        value = "".join(self.buffer)
+        if (
+            self.max_field_bytes is not None
+            and len(value.encode("utf-8", "ignore")) > self.max_field_bytes
+        ):
+            raise InputError(
+                "%s: a field on line %d is above the %d byte field limit"
+                % (self.path, self.row_start, self.max_field_bytes)
+            )
+        self.fields.append(value)
         self.buffer = []
         self.field_started = False
         self.quote_closed = False
@@ -152,6 +171,11 @@ class _Scanner:
             self.blank += 1
         else:
             self.rows.append((self.row_start, self.fields))
+            if self.max_rows is not None and len(self.rows) - 1 > self.max_rows:
+                raise InputError(
+                    "%s: more than %d data rows; raise it with --max-rows"
+                    % (self.path, self.max_rows)
+                )
         self.fields = []
 
     def _step(self) -> None:
@@ -370,7 +394,13 @@ def read_table(
             )
         )
 
-    scanner = _Scanner(text, detected).run()
+    scanner = _Scanner(
+        text,
+        detected,
+        max_rows=max_rows,
+        max_field_bytes=max_field_bytes,
+        path=path,
+    ).run()
     if scanner.crlf:
         file_repairs.append(
             Repair("crlf", "%d line ending(s) used CRLF" % scanner.crlf)
@@ -399,19 +429,6 @@ def read_table(
 
     if not scanner.rows:
         raise InputError("%s: no rows found after removing blank lines" % path)
-
-    if len(scanner.rows) - 1 > max_rows:
-        raise InputError(
-            "%s: %d data rows is above the %d row limit; raise it with --max-rows"
-            % (path, len(scanner.rows) - 1, max_rows)
-        )
-    for _line, values in scanner.rows:
-        for value in values:
-            if len(value.encode("utf-8", "ignore")) > max_field_bytes:
-                raise InputError(
-                    "%s: a field on line %d is above the %d byte field limit"
-                    % (path, _line, max_field_bytes)
-                )
 
     header_cells, header_repairs = _normalise_header(scanner.rows[0][1])
     file_repairs.extend(header_repairs)

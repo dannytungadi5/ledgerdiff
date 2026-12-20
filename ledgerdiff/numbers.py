@@ -193,6 +193,34 @@ def infer_number_format(cells: Iterable[str]) -> NumberFormat:
     return NumberFormat(decimal_separator, thousands_separator, evidence)
 
 
+MAX_AMOUNT_MAGNITUDE = Decimal("1e30")
+MAX_AMOUNT_SCALE = 30
+
+
+def _out_of_range(value: Decimal) -> bool:
+    """True when an amount is outside the range this tool will compare.
+
+    The bound keeps a hostile cell such as 1e999999 from turning one row into
+    megabytes of digits in the report, while leaving any real ledger amount
+    untouched.
+    """
+
+    if not value.is_finite():
+        return True
+    if abs(value) >= MAX_AMOUNT_MAGNITUDE:
+        return True
+    exponent = value.as_tuple().exponent
+    return isinstance(exponent, int) and exponent < -MAX_AMOUNT_SCALE
+
+
+def _range_repair(text: str) -> Repair:
+    return Repair(
+        "amount_out_of_range",
+        "%r is outside the supported range (magnitude below 1e30, at most 30 decimal places)"
+        % text,
+    )
+
+
 def parse_amount(text: str, number_format: Optional[NumberFormat] = None) -> ParsedNumber:
     """Parse one amount cell into an exact Decimal."""
 
@@ -210,6 +238,8 @@ def parse_amount(text: str, number_format: Optional[NumberFormat] = None) -> Par
                 [Repair("unparseable_amount", "cannot read %r as a number" % text)],
             )
         repairs.append(Repair("scientific_notation", "read exponent notation"))
+        if _out_of_range(value):
+            return ParsedNumber(None, repairs + [_range_repair(text)])
         return ParsedNumber(-value if negative else value, repairs)
 
     unexpected = sorted({char for char in core if char not in _ALLOWED})
@@ -300,4 +330,6 @@ def parse_amount(text: str, number_format: Optional[NumberFormat] = None) -> Par
         return ParsedNumber(
             None, [Repair("unparseable_amount", "cannot read %r as a number" % text)]
         )
+    if _out_of_range(value):
+        return ParsedNumber(None, repairs + [_range_repair(text)])
     return ParsedNumber(-value if negative else value, repairs)

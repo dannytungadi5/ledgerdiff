@@ -26,15 +26,6 @@ class Finding:
     line_b: Optional[int] = None
     detail: Dict[str, str] = field(default_factory=dict)
 
-UNREADABLE_CODES = ("unparseable_amount", "unparseable_date")
-
-
-def has_unreadable_values(findings) -> bool:
-    """True when a row carried a value the tool could not convert at all."""
-
-    return any(finding.code in UNREADABLE_CODES for finding in findings)
-
-
 def _problem_message(problem: str) -> str:
     if problem == "missing_account":
         return "row has an empty account value"
@@ -249,6 +240,7 @@ def _classify(
     key_text: str,
     config: MatchConfig,
     compare_columns: Sequence[str] = (),
+    column_names: Optional[Dict[str, str]] = None,
 ) -> List[Finding]:
     findings: List[Finding] = []
     account = left.account or right.account
@@ -323,19 +315,23 @@ def _classify(
             )
         )
 
+    names = column_names or {}
     for column in compare_columns:
+        if column not in left.columns or column not in right.columns:
+            continue
         left_value = left.values.get(column, "")
         right_value = right.values.get(column, "")
         if left_value != right_value:
+            display = names.get(column, column)
             findings.append(
                 Finding(
                     code="field_mismatch",
                     severity="difference",
                     key=key_text,
-                    message="column %r differs: %r vs %r" % (column, left_value, right_value),
+                    message="column %r differs: %r vs %r" % (display, left_value, right_value),
                     line_a=left.line,
                     line_b=right.line,
-                    detail={"column": column, "value_a": left_value, "value_b": right_value},
+                    detail={"column": display, "value_a": left_value, "value_b": right_value},
                 )
             )
     return findings
