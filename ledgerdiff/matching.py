@@ -16,12 +16,21 @@ from decimal import Decimal
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from .dates import compare_dates
+from .findings import (
+    Finding,
+    _account_presence_findings,
+    _balance_findings,
+    _classify,
+    _describe_record,
+    _duplicate_findings,
+    _field_order_findings,
+    _problem_message,
+)
 from .model import format_decimal
 from .records import (
     Prepared,
     Record,
     _fingerprint,
-    _value_signature,
     prepare_directory,
     prepare_table,
 )
@@ -88,18 +97,6 @@ class MatchConfig:
     balance_check: bool = True
     compare_all: bool = False
     date_order: str = "auto"
-
-@dataclass
-class Finding:
-    """One line of the reconciliation report."""
-
-    code: str
-    severity: str
-    key: str
-    message: str
-    line_a: Optional[int] = None
-    line_b: Optional[int] = None
-    detail: Dict[str, str] = field(default_factory=dict)
 
 @dataclass
 class MatchResult:
@@ -249,214 +246,6 @@ def _assign(
         [row for row in right_rows if id(row) not in used_right],
         notes,
     )
-
-def _problem_message(problem: str) -> str:
-    if problem == "missing_account":
-        return "row has an empty account value"
-    if problem == "missing_key":
-        return "row has an empty key value"
-    if problem == "unparseable_amount":
-        return "amount could not be read as a number"
-    if problem == "unparseable_date":
-        return "date could not be read"
-    return problem
-
-def _describe_record(record: Record) -> Dict[str, str]:
-    detail = {"line": str(record.line)}
-    if record.amount is not None:
-        detail["amount"] = format_decimal(record.amount)
-    if record.moment is not None:
-        detail["date"] = record.moment.describe()
-    return detail
-
-def _duplicate_findings(
-    key_text: str,
-    buckets_left: Dict[object, List[Record]],
-    buckets_right: Dict[object, List[Record]],
-    left: Prepared,
-    right: Prepared,
-) -> List[Finding]:
-    findings: List[Finding] = []
-    for fingerprint, rows in buckets_left.items():
-        other = buckets_right.get(fingerprint, [])
-        if len(rows) < 2 and len(other) < 2:
-            continue
-        if not other:
-            findings.append(
-                Finding(
-                    code="duplicate_exact",
-                    severity="note",
-                    key=key_text,
-                    message="%d identical rows in %s with no counterpart in %s"
-                    % (len(rows), left.table.path, right.table.path),
-                    detail={"count": str(len(rows)), "side": "a"},
-                )
-            )
-            continue
-        if len(rows) == len(other):
-            findings.append(
-                Finding(
-                    code="duplicate_exact",
-                    severity="note",
-                    key=key_text,
-                    message="%d identical rows in each file were paired as duplicates" % len(rows),
-                    detail={"count": str(len(rows))},
-                )
-            )
-        else:
-            findings.append(
-                Finding(
-                    code="duplicate_count_mismatch",
-                    severity="difference",
-                    key=key_text,
-                    message="identical rows appear %d time(s) in %s but %d time(s) in %s"
-                    % (len(rows), left.table.path, len(other), right.table.path),
-                    detail={"count_a": str(len(rows)), "count_b": str(len(other))},
-                )
-            )
-    for fingerprint, rows in buckets_right.items():
-        if fingerprint in buckets_left or len(rows) < 2:
-            continue
-        findings.append(
-            Finding(
-                code="duplicate_exact",
-                severity="note",
-                key=key_text,
-                message="%d identical rows in %s with no counterpart in %s"
-                % (len(rows), right.table.path, left.table.path),
-                detail={"count": str(len(rows)), "side": "b"},
-            )
-        )
-    return findings
-
-def _field_order_findings(
-    key_text: str, side: str, rows: Sequence[Record], table_path: str
-) -> List[Finding]:
-    findings: List[Finding] = []
-    by_signature: Dict[Tuple[str, ...], List[Record]] = {}
-    for record in rows:
-        signature = _value_signature(record)
-        if signature:
-            by_signature.setdefault(signature, []).append(record)
-    for _signature, same in by_signature.items():
-        if len(same) < 2:
-            continue
-        layouts = {tuple(sorted(record.all_values.items())) for record in same}
-        if len(layouts) > 1:
-            lines = ", ".join(str(record.line) for record in same)
-            findings.append(
-                Finding(
-                    code="duplicate_field_order",
-                    severity="note",
-                    key=key_text,
-                    message="the same values appear in a different column order in %s (lines %s)"
-                    % (table_path, lines),
-                    detail={"side": side, "lines": lines},
-                )
-            )
-    return findings
-
-def _account_presence_findings(
-    left: Prepared, right: Prepared
-) -> Tuple[List[Finding], set, set]:
-    """Accounts that exist on one side only are reported as accounts."""
-
-    accounts_left = {record.account for record in left.records if record.account is not None}
-    accounts_right = {record.account for record in right.records if record.account is not None}
-    missing_in_b = accounts_left - accounts_right
-    missing_in_a = accounts_right - accounts_left
-    findings: List[Finding] = []
-    for account in sorted(missing_in_b):
-        rows = [record for record in left.records if record.account == account]
-        total = sum((record.amount for record in rows if record.amount is not None), Decimal(0))
-        findings.append(
-            Finding(
-                code="account_missing_in_b",
-                severity="difference",
-                key=account,
-                message="account has %d row(s) in a and no file in b; its rows are not listed one by one"
-                % len(rows),
-                detail={"account": account, "rows_a": str(len(rows)), "sum_a": format_decimal(total)},
-            )
-        )
-    for account in sorted(missing_in_a):
-        rows = [record for record in right.records if record.account == account]
-        total = sum((record.amount for record in rows if record.amount is not None), Decimal(0))
-        findings.append(
-            Finding(
-                code="account_missing_in_a",
-                severity="difference",
-                key=account,
-                message="account has %d row(s) in b and no file in a; its rows are not listed one by one"
-                % len(rows),
-                detail={"account": account, "rows_b": str(len(rows)), "sum_b": format_decimal(total)},
-            )
-        )
-    return findings, missing_in_b, missing_in_a
-
-def _balance_findings(
-    left: Prepared, right: Prepared, config: MatchConfig, skip: Optional[set] = None
-) -> List[Finding]:
-    """Per account totals, as a second signal next to row matching."""
-
-    accounts = {record.account for record in left.records if record.account is not None}
-    accounts |= {record.account for record in right.records if record.account is not None}
-    findings: List[Finding] = []
-    for account in sorted(accounts):
-        if skip and account in skip:
-            continue
-        left_rows = [record for record in left.records if record.account == account]
-        right_rows = [record for record in right.records if record.account == account]
-        skipped = [
-            record
-            for record in left_rows + right_rows
-            if "unparseable_amount" in record.problems
-        ]
-        if skipped:
-            findings.append(
-                Finding(
-                    code="balance_skipped",
-                    severity="note",
-                    key=account,
-                    message="account total not compared because %d row(s) have no usable amount"
-                    % len(skipped),
-                    detail={"account": account, "skipped": str(len(skipped))},
-                )
-            )
-            continue
-        sum_a = sum((record.amount for record in left_rows if record.amount is not None), Decimal(0))
-        sum_b = sum((record.amount for record in right_rows if record.amount is not None), Decimal(0))
-        within, delta, limit = config.tolerance.within(sum_a, sum_b)
-        detail = {
-            "account": account,
-            "sum_a": format_decimal(sum_a),
-            "sum_b": format_decimal(sum_b),
-            "delta": format_decimal(delta),
-            "rows_a": str(len(left_rows)),
-            "rows_b": str(len(right_rows)),
-        }
-        if within:
-            findings.append(
-                Finding(
-                    code="balance_ok",
-                    severity="note",
-                    key=account,
-                    message="account totals agree within %s" % format_decimal(limit),
-                    detail=detail,
-                )
-            )
-        else:
-            findings.append(
-                Finding(
-                    code="balance_mismatch",
-                    severity="difference",
-                    key=account,
-                    message="account totals differ by %s, outside the %s tolerance"
-                    % (format_decimal(delta), format_decimal(limit)),
-                    detail=detail,
-                )
-            )
-    return findings
 
 def match(left: Prepared, right: Prepared, config: MatchConfig) -> MatchResult:
     """Reconcile two prepared tables."""
@@ -620,115 +409,6 @@ def match(left: Prepared, right: Prepared, config: MatchConfig) -> MatchResult:
 
     result.stats = dict(stats)
     return result
-
-def _classify(
-    left: Record,
-    right: Record,
-    key_text: str,
-    config: MatchConfig,
-    compare_columns: Sequence[str] = (),
-) -> List[Finding]:
-    findings: List[Finding] = []
-    account = left.account or right.account
-
-    if left.amount is None or right.amount is None:
-        findings.append(
-            Finding(
-                code="missing_amount",
-                severity="difference",
-                key=key_text,
-                message="one side has no amount",
-                line_a=left.line,
-                line_b=right.line,
-                detail={"line_a": str(left.line), "line_b": str(right.line)},
-            )
-        )
-    else:
-        within, delta, limit = config.tolerance.within(left.amount, right.amount)
-        detail = {
-            "amount_a": format_decimal(left.amount),
-            "amount_b": format_decimal(right.amount),
-            "delta": format_decimal(delta),
-            "tolerance": format_decimal(limit),
-        }
-        if account:
-            detail["account"] = account
-        if within:
-            if delta != 0:
-                findings.append(
-                    Finding(
-                        code="within_tolerance",
-                        severity="note",
-                        key=key_text,
-                        message="amounts differ by %s, inside the %s tolerance"
-                        % (format_decimal(delta), format_decimal(limit)),
-                        line_a=left.line,
-                        line_b=right.line,
-                        detail=detail,
-                    )
-                )
-        else:
-            findings.append(
-                Finding(
-                    code="amount_outside_tolerance",
-                    severity="difference",
-                    key=key_text,
-                    message="amounts differ by %s, outside the %s tolerance"
-                    % (format_decimal(delta), format_decimal(limit)),
-                    line_a=left.line,
-                    line_b=right.line,
-                    detail=detail,
-                )
-            )
-
-    comparison = compare_dates(left.moment, right.moment, config.date_granularity)
-    date_detail = {
-        "date_a": left.moment.describe() if left.moment else "",
-        "date_b": right.moment.describe() if right.moment else "",
-    }
-    if account:
-        date_detail["account"] = account
-    if not comparison.equal:
-        findings.append(
-            Finding(
-                code="date_mismatch",
-                severity="difference",
-                key=key_text,
-                message=comparison.detail,
-                line_a=left.line,
-                line_b=right.line,
-                detail=date_detail,
-            )
-        )
-    elif comparison.code in ("date_timezone_conflict", "naive_assumed_utc", "day_precision"):
-        findings.append(
-            Finding(
-                code=comparison.code,
-                severity="note",
-                key=key_text,
-                message=comparison.detail,
-                line_a=left.line,
-                line_b=right.line,
-                detail=date_detail,
-            )
-        )
-
-    for column in compare_columns:
-        left_value = left.values.get(column, "")
-        right_value = right.values.get(column, "")
-        if left_value != right_value:
-            findings.append(
-                Finding(
-                    code="field_mismatch",
-                    severity="difference",
-                    key=key_text,
-                    message="column %r differs: %r vs %r" % (column, left_value, right_value),
-                    line_a=left.line,
-                    line_b=right.line,
-                    detail={"column": column, "value_a": left_value, "value_b": right_value},
-                )
-            )
-    return findings
 
 def explain_key(
     left: Prepared, right: Prepared, config: MatchConfig, key_value: str
