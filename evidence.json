@@ -1,49 +1,49 @@
 {
   "run": {
     "date": "2026-12-20",
-    "window": "22:23 to 22:27 UTC",
+    "window": "22:58 to 23:01 UTC",
     "python": "3.10.12",
     "platform": "Linux-7.3.4-x86_64-with-glibc2.35",
-    "commit": "84a7e3beb6a8feae7d007da14ec3fbb50f667129",
+    "commit": "55717b56661ac0c7cff128eb9a2708973ccecadb",
     "clean": true,
     "changed_files": [],
     "provenance": "recorded",
-    "tree_fingerprint": "02bc56d2ae3b5aee10a5208a4e3293e6cebe2b30",
+    "tree_fingerprint": "1734189826dddc1ebf3de5031591fc0d291abb5d",
     "ci_workflow": "https://github.com/dannytungadi5/ledgerdiff/actions/workflows/verify.yml"
   },
   "tests": {
-    "discovered": 375,
-    "run": 375,
-    "passed": 375,
+    "discovered": 384,
+    "run": 384,
+    "passed": 384,
     "failed": 0,
     "errors": 0,
     "skipped": 0,
-    "seconds": 42.069,
-    "tail": ".......................................................................................................................................................................................................................................................................................................................................................................................\n----------------------------------------------------------------------\nRan 375 tests in 42.069s\n\nOK"
+    "seconds": 44.99,
+    "tail": "................................................................................................................................................................................................................................................................................................................................................................................................\n----------------------------------------------------------------------\nRan 384 tests in 44.990s\n\nOK"
   },
   "verify": {
     "checks": 7,
     "passed": 6,
     "failed": 0,
     "skipped": 1,
-    "tests_ran": 375,
-    "output": "selector: key 'K1'\n\ndecision: d33495c5b  key: K1\nrows: 1 paired, 0 only in a, 0 only in b\n\na rows:\n  line 2    amount=10                 date=2026-01-01               file=a.csv  paired with b line 2\n\nb rows:\n  line 2    amount=11                 date=2026-01-01               file=b.csv  paired with a line 2\n\nchosen pairing:\n  a2    <-> b2     cost 2 1 0 0.090909 0\n\n\nLedgerDiff self verification 2026-12-20T22:26:18+00:00\n\nrecord = the check compares against the recorded run in evidence.json\nlocal  = the check measures this checkout only and has no recorded counterpart\n\n[pass] test suite               record 375 tests ran, 375 passed, 0 failed, 0 skipped\n[pass] example reconciliation   local  4 differences, exit code 1, reasons amount_outside_tolerance, duplicate_count_mismatch, only_in_a, only_in_b\n[pass] hostile input            local  exit code 3, no traceback: True\n[pass] README example output    local  the README example block matches this run line for line\n[pass] counts vs the record     record the 375 tests this run counted are the 375 the record holds\n[skip] checkout vs the record   record this working tree has 3 uncommitted file(s) (README.md, RESULTS.md, evidence.json), so it is not the tree the record describes; the checks that re-measure the code still ran\n[pass] docs vs the record       record README.md and RESULTS.md match evidence.json\n\nResult: 6/7 checks passed, 0 failed, 1 skipped, 375 tests ran\nCompared against the record: 4 of 7 checks. The other 3 measure this checkout only."
+    "tests_ran": 384,
+    "output": "selector: key 'K1'\n\ndecision: d33495c5b  key: K1\nrows: 1 paired, 0 only in a, 0 only in b\n\na rows:\n  line 2    amount=10                 date=2026-01-01               file=a.csv  paired with b line 2\n\nb rows:\n  line 2    amount=11                 date=2026-01-01               file=b.csv  paired with a line 2\n\nchosen pairing:\n  a2    <-> b2     cost 2 1 0 0.090909 0\n\n\nLedgerDiff self verification 2026-12-20T23:00:38+00:00\n\nrecord = the check compares against the recorded run in evidence.json\nlocal  = the check measures this checkout only and has no recorded counterpart\n\n[pass] test suite               record 384 tests ran, 384 passed, 0 failed, 0 skipped\n[pass] example reconciliation   local  4 differences, exit code 1, reasons amount_outside_tolerance, duplicate_count_mismatch, only_in_a, only_in_b\n[pass] hostile input            local  exit code 3, no traceback: True\n[pass] README example output    local  the README example block matches this run line for line\n[pass] counts vs the record     record the 384 tests this run counted are the 384 the record holds\n[skip] checkout vs the record   record this working tree has 3 uncommitted file(s) (README.md, RESULTS.md, evidence.json), so it is not the tree the record describes; the checks that re-measure the code still ran\n[pass] docs vs the record       record README.md and RESULTS.md match evidence.json\n\nResult: 6/7 checks passed, 0 failed, 1 skipped, 384 tests ran\nCompared against the record: 4 of 7 checks. The other 3 measure this checkout only."
   },
   "fuzz": {
     "cases": 300,
     "corpus_files": 7,
     "crashes": 0,
     "timeouts": 0,
-    "seconds": 16.937,
-    "output": "seed: 11\ncorpus files: 7\ncases: 300\ncrashes: 0\ntimeouts: 0\nexit codes: 0 x6, 1 x45, 3 x249\nseconds: 16.937"
+    "seconds": 18.215,
+    "output": "seed: 11\ncorpus files: 7\ncases: 300\ncrashes: 0\ntimeouts: 0\nexit codes: 0 x6, 1 x45, 3 x249\nseconds: 18.215"
   },
   "benchmark": {
     "rows_a": 20000,
     "rows_b": 19626,
     "matched": 19626,
     "differences": 1197,
-    "seconds": 3.175,
+    "seconds": 3.256,
     "peak_memory_mib": 109.2,
-    "output": "seed: 7\nrows in a: 20000\nrows in b: 19626\nbytes in a: 635599\nbytes in b: 623712\nmatched rows: 19626\ndifferences: 1197\nnotes: 0\nseconds: 3.175\npeak memory MiB: 109.2\nexit code: 1"
+    "output": "seed: 7\nrows in a: 20000\nrows in b: 19626\nbytes in a: 635599\nbytes in b: 623712\nmatched rows: 19626\ndifferences: 1197\nnotes: 0\nseconds: 3.256\npeak memory MiB: 109.2\nexit code: 1"
   }
 }

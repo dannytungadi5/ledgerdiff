@@ -58,7 +58,7 @@ re-runs the demo and fails when the page stops matching.
 
 <!-- evidence:tests:start -->
 
-375 tests, about 42 seconds.
+384 tests, about 45 seconds.
 
 <!-- evidence:tests:end -->
 
@@ -84,12 +84,12 @@ What that does not prove, stated plainly. The fingerprint proves the covered con
 
 | Item | Command | What the last run measured |
 | ---- | ------- | -------------------------- |
-| Test suite | `python3 -m unittest discover -s tests -t .` | 375 discovered, 375 ran, 375 passed, 0 failed, 0 errors, 0 skipped, 42.069 s |
-| Self verification | `python3 verify.py` | 6/7 checks passed, 0 failed, 1 skipped, 375 tests ran |
-| Benchmark | `python3 benchmark.py` | 20000 rows in a, 19626 rows in b, 1197 differences, 3.175 s, peak memory 109.2 MiB |
-| Fuzz run | `python3 fuzz.py --cases 300` | 300 cases from 7 corpus files, 0 crashes, 0 timeouts, 16.937 s |
+| Test suite | `python3 -m unittest discover -s tests -t .` | 384 discovered, 384 ran, 384 passed, 0 failed, 0 errors, 0 skipped, 44.990 s |
+| Self verification | `python3 verify.py` | 6/7 checks passed, 0 failed, 1 skipped, 384 tests ran |
+| Benchmark | `python3 benchmark.py` | 20000 rows in a, 19626 rows in b, 1197 differences, 3.256 s, peak memory 109.2 MiB |
+| Fuzz run | `python3 fuzz.py --cases 300` | 300 cases from 7 corpus files, 0 crashes, 0 timeouts, 18.215 s |
 
-Measured on 2026-12-20, 22:23 to 22:27 UTC, Python 3.10.12, on the tree with fingerprint `02bc56d2ae3b5aee10a5208a4e3293e6cebe2b30`, taken from commit `84a7e3beb6a8` with a clean working tree.
+Measured on 2026-12-20, 22:58 to 23:01 UTC, Python 3.10.12, on the tree with fingerprint `1734189826dddc1ebf3de5031591fc0d291abb5d`, taken from commit `55717b56661a` with a clean working tree.
 
 <!-- evidence:table:end -->
 
@@ -393,6 +393,19 @@ Decisions: 7
 
 Summary: 5 row(s) matched, 4 difference(s), 1 note(s), exit code 1
 ```
+
+**`--materiality`, which is what the differences cost.** The flag adds one line per reason code to the text report, after the decisions: how many findings carry it and, for the codes that carry money, the total of the absolute values of their amounts. On the example pair it prints:
+
+```
+Materiality by reason code: 5 code(s), 180.05 in all, 0 finding(s) without a usable amount
+  amount_outside_tolerance difference 1 finding(s)  0.05
+  day_precision            note       1 finding(s)  not money
+  duplicate_count_mismatch difference 1 finding(s)  not money
+  only_in_a                difference 1 finding(s)  90.00
+  only_in_b                difference 1 finding(s)  90.00
+```
+
+With `--format json` the same flag adds a `materiality` object, holding `codes` with `code`, `severity`, `count`, `total` and `not_summed`, plus the run's own `total` and `not_summed`. It is off by default and the report without it is byte-identical to the report before the flag existed, which `tests/spool_reference.json` still proves on 202 fixtures. It aggregates findings the run has already made and decides nothing: no pairing, matching, tolerance, verdict or exit code depends on it, and the exit code is the same with or without the flag. The rules, stated exactly. Every code that appears is listed, differences and notes alike. A code carries money when its findings carry an amount: `amount_outside_tolerance` and `within_tolerance` carry the delta they measured, `balance_mismatch` and `balance_ok` the account's delta, and `only_in_a` and `only_in_b` the row's own amount. The total is the sum of absolute values, so a surplus and a shortfall of the same size do not cancel. A finding of a money-bearing code with no usable amount, which is a row whose amount could not be read, is counted in `not_summed` and never guessed at, and a code whose findings all lack an amount prints `not summed` rather than a zero. The sums run in a 200-digit context, so a total is exact. With `--no-notes` the notes are hidden, so they are left out of the block too. **What it does not do**, stated as plainly: it does not net a difference against its counterpart, so a +90 on one row and a -90 on another read as 180 in dispute; it does not convert currency, so a multi-currency pair sums into a number that means nothing and the block names no currency; it does not rank single findings, only codes; and the same money can be counted under two codes, because a duplicated row's amount lands in `only_in_a` while the duplication itself lands in `duplicate_count_mismatch`, so the run total can exceed what is actually at stake.
 
 `--max-findings` limits the text report only: the count of rows printed under Differences and Notes. The JSON report always carries every finding, because a machine reading it should not have to know how the text was trimmed. `--format json` returns the same findings as structured data, including the reader repairs per file and the exit code the run would produce. Its `summary` keeps two different things apart: `summary.codes` counts finding codes, one key per reason that appeared, so its numbers add up to the differences and notes; `summary.counters` holds pairing counts that are not reasons at all, `paired` (rows paired after a cost comparison) and `identical_pairs` (rows that matched exactly). `summary.matched` is the total of both, and `summary.compared_columns` / `summary.ignored_columns` say which columns the verdict covered.
 

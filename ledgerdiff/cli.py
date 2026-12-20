@@ -243,6 +243,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="hide explanatory notes and print differences only",
     )
     parser.add_argument(
+        "--materiality",
+        action="store_true",
+        help=(
+            "add a summary by reason code: how many findings and, for the codes "
+            "that carry money, the total of their absolute amounts"
+        ),
+    )
+    parser.add_argument(
         "--ignore-memory-guard",
         action="store_true",
         help=(
@@ -747,7 +755,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if args.write_config:
             _write_settings(Path(args.write_config), args)
         if args.format == "json":
-            for piece in iter_json(result, config, left, right, mode=mode):
+            for piece in iter_json(
+                result, config, left, right, mode=mode, materiality=args.materiality
+            ):
                 _write(piece, flush=False)
             _write("\n")
         else:
@@ -760,6 +770,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     max_findings=args.max_findings,
                     show_notes=not args.no_notes,
                     mode=mode,
+                    materiality=args.materiality,
                 )
                 + "\n"
             )
