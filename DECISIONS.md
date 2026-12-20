@@ -346,3 +346,9 @@ The README now states the size of the margin rather than only that one exists: o
 
 - Code: `ledgerdiff/budget.py`, `ledgerdiff/cli.py`, `ledgerdiff/matching.py`
 - Tests: `tests/test_audit2.py`
+
+## 45. The workflow can read the repository and nothing else
+
+The workflow had no `permissions` block, which leaves the token on whatever the repository's default happens to be rather than on a decision made here. It now states `permissions: contents: read` at the top of `.github/workflows/verify.yml`, and that is the only permission it holds. Its actions are `actions/checkout` and `actions/setup-python`, both official, and its four steps are the oracle, the suite, `verify.py` and the fuzz run: each one reads the checkout and prints a result. Nothing in the file commits, pushes, tags or creates a release, no `GITHUB_TOKEN` is passed to a step, and no secret is referenced at all, so a run cannot change the repository it is checking. The README says the same next to the CI paragraph, so the claim and the file can be read against each other.
+
+- Code: `.github/workflows/verify.yml`

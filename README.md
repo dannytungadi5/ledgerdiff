@@ -278,7 +278,7 @@ python3 -m unittest tests.test_csv_reader.CsvReaderTest.test_mixed_delimiter_row
 
 ## Continuous integration
 
-`.github/workflows/verify.yml` runs on every push and pull request, on Python 3.10, 3.11 and 3.12. Those three are the versions this repository proves. `requires-python = ">=3.10"` in `pyproject.toml` is the wider claim that the tool is meant to run on anything newer; nothing above 3.12 is tested here, so nothing above 3.12 is claimed as proven. The steps are ordered: the exact arithmetic oracle first, then the full suite, then `verify.py`, then the fuzz run. The oracle goes first on purpose, because if arithmetic ever stops being exact it should fail before anything else reports success.
+`.github/workflows/verify.yml` runs on every push and pull request, on Python 3.10, 3.11 and 3.12. Those three are the versions this repository proves. The workflow holds `permissions: contents: read` and no other permission, uses only `actions/checkout` and `actions/setup-python`, and every one of its steps is a read: it checks the repository out, installs a Python, and runs the oracle, the suite, `verify.py` and the fuzz run. No step commits, pushes, tags or releases, and no secret is given to it, so the workflow cannot change anything in the repository it is checking. `requires-python = ">=3.10"` in `pyproject.toml` is the wider claim that the tool is meant to run on anything newer; nothing above 3.12 is tested here, so nothing above 3.12 is claimed as proven. The steps are ordered: the exact arithmetic oracle first, then the full suite, then `verify.py`, then the fuzz run. The oracle goes first on purpose, because if arithmetic ever stops being exact it should fail before anything else reports success.
 
 ## Five ways to try to break it
 
