@@ -108,8 +108,13 @@ class TheRefusal(unittest.TestCase):
             Path(right).write_text(body, encoding="utf-8")
 
             total_bytes, total_rows = budget.measure((left, right))
-            whole = budget.estimate_peak_bytes(total_bytes, total_rows, partitioned=False)
-            parted = budget.estimate_peak_bytes(total_bytes, total_rows, partitioned=True)
+            cells = budget.count_cells((left, right))
+            whole = budget.estimate_peak_bytes(
+                total_bytes, total_rows, partitioned=False, total_cells=cells
+            )
+            parted = budget.estimate_peak_bytes(
+                total_bytes, total_rows, partitioned=True, total_cells=cells
+            )
             self.assertLess(parted, whole)
             available = (whole + parted) // 2
 
