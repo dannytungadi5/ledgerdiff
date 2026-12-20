@@ -1,6 +1,6 @@
 # LedgerDiff
 
-**Lane: Precision, Code Olympics Winter Championship 2026.**
+**Discipline: Precision. Event: Code Olympics Winter Championship 2026.**
 
 LedgerDiff compares two transaction ledgers, such as two exports of the same account, and gives one plain reason per row that does not reconcile: the amount that moved outside the tolerance, the row present on one side only, the duplicate, the timestamp that is the same instant in another timezone. It reads delimited text only, so a spreadsheet, JSON or XML export has to be converted to CSV first.
 
@@ -28,7 +28,7 @@ Run the tests with one command:
 python3 -m unittest discover -s tests -t .
 ```
 
-133 tests, about 3 seconds. That is the only test command; it needs nothing but Python.
+140 tests, about 3 seconds. That is the only test command; it needs nothing but Python.
 
 Self verification, also one command:
 
@@ -53,10 +53,10 @@ Last run **2026-12-20 (UTC)**, from a fresh clone in a new virtual environment w
 
 | What | Command | Result |
 | ---- | ------- | ------ |
-| Test suite | `python3 -m unittest discover -s tests -t .` | 133 discovered, 133 ran, 133 passed, 0 failed, 0 skipped, 3.3 s |
+| Test suite | `python3 -m unittest discover -s tests -t .` | 140 discovered, 140 ran, 140 passed, 0 failed, 0 skipped, 3.4 s |
 | Self verification | `python3 verify.py` | 4 of 4 checks passed |
 | Example run | `python3 -m ledgerdiff examples/ledger_a.csv examples/ledger_b.csv` | 4 differences, 1 note, exit code 1 |
-| Benchmark | `python3 benchmark.py` | 20000 rows against 19626 rows, 1197 differences, 1.814 s |
+| Benchmark | `python3 benchmark.py` | 20000 rows against 19626 rows, 1197 differences, 1.742 s |
 
 The benchmark is deterministic: `python3 benchmark.py` with the default seed 7 always builds the same pair of files, so the row and difference counts can be reproduced exactly. The seconds depend on the machine and will move between runs.
 
@@ -86,6 +86,17 @@ benchmark.py  one command that builds a pair of ledgers and times a run
 
 Inside `ledgerdiff/`, one module per concern: `csvio.py` reads bytes into rows and records every repair, `numbers.py` parses amounts into exact decimals, `dates.py` parses and compares dates, `matching.py` normalises records and pairs them, `report.py` renders text or JSON, `cli.py` parses the command line and sets the exit code.
 
+## Main decisions
+
+- **Exact decimals, never float.** Amounts are parsed into `decimal.Decimal` and compared as decimals, so a one cent difference is a one cent difference and `0.004` against `0.006` is not zero.
+- **A fixed vocabulary of reasons.** Every finding carries a code from a closed list, so a pipeline can act on `amount_outside_tolerance` without parsing prose, and an unknown code means a new case was added deliberately.
+- **Tolerance is reported, not silent.** A pair inside tolerance still produces a `within_tolerance` note with the delta and the limit, so an operator can see what was forgiven.
+- **Exit codes carry the verdict.** 0 reconciled, 1 differences, 2 bad command line, 3 unreadable input, so a shell can branch on the result without reading the report.
+- **Rows pair by cost, not by position.** Amount match first, then date, then the smallest relative difference, and identical rows pair before anything else. Groups larger than 7 rows per side use greedy pairing and say so.
+- **Ambiguity is reported, not resolved.** When two pairings explain a key equally well the report shows the alternative, because guessing would hide the ambiguity.
+- **Ambiguous numeric dates are flagged.** When a file gives no evidence of day-first or month-first, day-first is assumed and every such cell is marked `ambiguous_date_order` rather than quietly interpreted.
+- **Account totals are a second signal.** Row matching and the per account sum answer different questions, so both are reported.
+
 ## Matching rules
 
 1. Rows are matched on the key: `--key id` by default, `--key id,currency` for a composite key.
@@ -93,6 +104,10 @@ Inside `ledgerdiff/`, one module per concern: `csvio.py` reads bytes into rows a
 3. Rows that share a key are paired by cost, never by their position in the file: an exact match on amount and date first, then an amount match, then a date match, then the smallest relative difference. Identical rows pair before anything else, so duplicates cannot shift the pairing of the rows around them.
 4. When two pairings explain a key equally well, the report says `ambiguous_pairing` and shows the alternative.
 5. A key group with more than 7 rows on either side uses greedy pairing and is flagged `large_group_greedy`.
+
+## Per account mode
+
+A ledger often holds several accounts. `--account-column account` matches rows only inside the same account value, so the same key in two accounts cannot be paired across accounts. In this mode the tool also compares the total of each account on both sides: `balance_mismatch` is a difference, `balance_ok` is a note. The totals check is the second signal, and it catches what row level tolerance can absorb: three rows each 0.40 above the other side are each inside a 0.50 tolerance, while their account total is 1.20 out. `--no-balance-check` turns it off.
 
 ## Tolerance
 
@@ -125,9 +140,9 @@ Inside `ledgerdiff/`, one module per concern: `csvio.py` reads bytes into rows a
 
 ## Reasons in the report
 
-Differences: `only_in_a`, `only_in_b`, `amount_outside_tolerance`, `date_mismatch`, `duplicate_count_mismatch`, `field_mismatch`, `missing_amount`, `missing_key`, `unparseable_amount`, `unparseable_date`.
+Differences: `only_in_a`, `only_in_b`, `amount_outside_tolerance`, `date_mismatch`, `duplicate_count_mismatch`, `field_mismatch`, `missing_amount`, `missing_key`, `missing_account`, `balance_mismatch`, `unparseable_amount`, `unparseable_date`.
 
-Notes, which explain something without changing the exit code: `within_tolerance`, `date_timezone_conflict`, `naive_assumed_utc`, `day_precision`, `duplicate_exact`, `duplicate_field_order`, `ambiguous_pairing`, `large_group_greedy`.
+Notes, which explain something without changing the exit code: `within_tolerance`, `date_timezone_conflict`, `naive_assumed_utc`, `day_precision`, `duplicate_exact`, `duplicate_field_order`, `ambiguous_pairing`, `large_group_greedy`, `balance_ok`.
 
 Reader repairs, shown per file: `bom`, `crlf`, `cr`, `blank_line`, `mixed_delimiters`, `row_delimiter_override`, `unterminated_quote`, `stray_quote`, `text_after_quote`, `embedded_newline`, `nul_byte`, `short_row`, `long_row`, `duplicate_header`, `empty_header`, `encoding_cp1252`, `encoding_replaced`.
 
@@ -232,6 +247,10 @@ Summary: 5 row(s) matched, 4 difference(s), 1 note(s), exit code 1
 ```
 
 `--format json` returns the same findings as structured data, including the reader repairs per file and the exit code the run would produce.
+
+## AI tools
+
+Development was assisted by AI tooling. The owner set the requirements and the design decisions, reviewed the code, and can explain every part of it. The tool itself calls no external service, ships no model, and has no network code.
 
 ## License
 
