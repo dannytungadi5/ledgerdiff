@@ -333,3 +333,16 @@ Column names and paths from the input reached stderr unescaped, so a header cont
 
 - Code: `ledgerdiff/budget.py`, `ledgerdiff/cli.py`, `ledgerdiff/model.py`, `ledgerdiff/records.py`, `ledgerdiff/csvio.py`, `ledgerdiff/matching.py`, `ledgerdiff/findings.py`, `ledgerdiff/report.py`
 - Tests: `tests/test_audit.py`, `tests/test_budget.py`, `tests/test_accounts.py`, `tests/test_csv_reader.py`, `tests/test_hostile.py`, `tests/test_features.py`, `tests/test_partition.py`
+
+## 44. Counting rows the way the reader reads them
+
+The guard counted lines by looking for `\n`, which was wrong in three ways at once, and the first of them was a regression I introduced: it opened the path before the reader could refuse it, so a character device or a pipe hung the run that used to fail in milliseconds. `count_rows` now stats the path first, returns nothing for anything that is not a regular file, and leaves the refusal to the reader, which names the reason. `tests/test_audit2.py::AStreamThatNeverEnds` runs `/dev/zero` and a named pipe with a timeout and asserts exit 3 inside ten seconds.
+
+The other two were in the count itself. A bare carriage return ends a line for the reader, so a file written with CR only was counted as two lines however many rows it held, and the estimate came out 1.4 times below the peak on such a pair; the count now treats `\r\n`, `\r` and `\n` as line ends, holding a trailing `\r` across a chunk boundary so a split CRLF is not counted twice. And a line holding nothing but spaces is skipped by the reader, so it is not a row here either: 200,000 blank lines used to make the guard refuse a pair that finishes at once with one matched row.
+
+`summary.codes` also has to add up to the differences and the notes, as the README promises, and the empty-account note was added to the findings without being counted. It is counted now, and `tests/test_audit2.py::EveryFindingIsCounted` asserts the sum on a pair whose only finding is that note.
+
+The README now states the size of the margin rather than only that one exists: on the worst shape measured, 16-byte rows, the estimate sits about 2.2 times above the peak the run really used, so the failure mode this guard has is a refusal of a pair that might have fitted.
+
+- Code: `ledgerdiff/budget.py`, `ledgerdiff/cli.py`, `ledgerdiff/matching.py`
+- Tests: `tests/test_audit2.py`
