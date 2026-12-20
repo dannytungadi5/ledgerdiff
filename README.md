@@ -30,7 +30,7 @@ python3 -m unittest discover -s tests -t .
 
 <!-- evidence:tests:start -->
 
-258 tests, about 22 seconds.
+258 tests, about 21 seconds.
 
 <!-- evidence:tests:end -->
 
@@ -56,12 +56,12 @@ What that does not prove, stated plainly: the suite count is re-run by `verify.p
 
 | Item | Command | What the last run measured |
 | ---- | ------- | -------------------------- |
-| Test suite | `python3 -m unittest discover -s tests -t .` | 258 discovered, 258 ran, 258 passed, 0 failed, 0 errors, 0 skipped, 22.161 s |
+| Test suite | `python3 -m unittest discover -s tests -t .` | 258 discovered, 258 ran, 258 passed, 0 failed, 0 errors, 0 skipped, 21.474 s |
 | Self verification | `python3 verify.py` | 6/6 checks passed, 0 failed, 258 tests ran |
-| Benchmark | `python3 benchmark.py` | 20000 rows against 19626 rows, 1197 differences, 2.355 s, peak memory 122.7 MiB |
-| Fuzz run | `python3 fuzz.py --cases 300` | 300 cases from 7 corpus files, 0 crashes, 0 timeouts, 16.851 s |
+| Benchmark | `python3 benchmark.py` | 20000 rows against 19626 rows, 1197 differences, 2.309 s, peak memory 122.8 MiB |
+| Fuzz run | `python3 fuzz.py --cases 300` | 300 cases from 7 corpus files, 0 crashes, 0 timeouts, 16.491 s |
 
-Measured on 2026-12-20, 09:08 to 09:09 UTC, Python 3.10.12, on the tree with fingerprint `ebf895bfba96f501ba8189778105cd449de79eaa`, taken from commit `1d7313d78451` with 3 file(s) changed on top of it, which are the files this page was published with.
+Measured on 2026-12-20, 09:13 to 09:15 UTC, Python 3.10.12, on the tree with fingerprint `78344c7c93679d03f641b1ad5a45532063a33a02`, taken from commit `e45f3a870952` with a clean working tree.
 
 <!-- evidence:table:end -->
 
