@@ -35,6 +35,7 @@ split.
     200 columns, 20,000                     16.5 MB both           838.4 MiB                 -
     5,000 columns, 600                      12.1 MB both           537.9 MiB                 -
     50,000 columns, 100                     20.7 MB both         1,031.2 MiB                 -
+    500 columns, 5,000, 40 accounts         10.2 MB both                   -         372.6 MiB
 
 The row counts differ between lines because the first set of runs used 100,000
 rows a side and the shapes added when the row term was fitted used 200,000 and
@@ -57,10 +58,14 @@ WHOLE_FILE_BYTES_PER_ROW = 3090
 WHOLE_FILE_PER_BYTE = 4.18
 # The two terms above were fitted on four column rows, and a wide ledger costs
 # memory per cell that neither of them sees: a 20,000 by 50 pair is 4.5 MB and
-# 289.2 MiB of peak, a 100 by 50,000 pair is 20.7 MB and 1,031.2 MiB. The residual
-# on those two is 64 and 96 bytes a cell, so this term is 120 bytes a cell with
-# the margin, measured on the four wide shapes in the table below.
-CELL_BYTES = 120
+# 289.2 MiB of peak, a 100 by 50,000 pair is 20.7 MB and 1,031.2 MiB. After the
+# row and byte terms, the whole-file residual on the four wide shapes is 64, 82,
+# 80 and 96 bytes a cell, so the whole-file term is 120. The partitioned path
+# holds less: on 5,000 rows of 500 columns over 40 accounts its residual is 60
+# bytes a cell, so its term is 75. Both carry a margin of about 1.25, and both
+# are measured runs, named in the table below.
+WHOLE_FILE_CELL_BYTES = 120
+PARTITIONED_CELL_BYTES = 75
 FLOOR_BYTES = 32 * 1024 * 1024
 
 MIB = 1024 * 1024
@@ -195,11 +200,13 @@ def estimate_peak_bytes(
 
     if partitioned:
         per_row, per_byte = PARTITIONED_BYTES_PER_ROW, PARTITIONED_PER_BYTE
+        per_cell = PARTITIONED_CELL_BYTES
     else:
         per_row, per_byte = WHOLE_FILE_BYTES_PER_ROW, WHOLE_FILE_PER_BYTE
+        per_cell = WHOLE_FILE_CELL_BYTES
     by_rows = per_row * max(total_rows, 0)
     by_bytes = per_byte * max(total_bytes, 0)
-    by_cells = CELL_BYTES * max(total_cells, 0)
+    by_cells = per_cell * max(total_cells, 0)
     return FLOOR_BYTES + int(by_rows + by_bytes + by_cells)
 
 
