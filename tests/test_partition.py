@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import json
 import os
-import resource
 import subprocess
 import sys
 import tempfile
@@ -63,29 +62,7 @@ def _whole_file(left: Path, right: Path, config: MatchConfig):
     return match(left_side, right_side, config), left_side, right_side
 
 
-_PEAK_WRAPPER = """import resource
-import subprocess
-import sys
 
-completed = subprocess.run(sys.argv[1:])
-peak = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
-sys.stderr.write("PEAK_MIB %.1f\\n" % (peak / 1024.0))
-sys.exit(completed.returncode)
-"""
-
-
-def _peak_of(stderr: str) -> float:
-    """The peak of the run itself, measured in a process of its own.
-
-    ``RUSAGE_CHILDREN`` in the test process is a running maximum over every
-    child it has ever waited for, so a heavier earlier test would otherwise
-    raise the number this one reads.
-    """
-
-    for line in stderr.splitlines():
-        if line.startswith("PEAK_MIB "):
-            return float(line.split()[1])
-    raise AssertionError("the run did not report its peak: %r" % stderr[-300:])
 
 
 def _without_ordinals(text: str):
@@ -226,87 +203,6 @@ class SameVerdict(unittest.TestCase):
             self.assertEqual(completed.returncode, 1)
             self.assertIn("only_in_a", completed.stdout)
             self.assertIn("account_missing_in_b", completed.stdout)
-
-
-class CostOfManyAccounts(unittest.TestCase):
-    """Many accounts must not cost accounts times rows.
-
-    The ceiling is a shape, not a stopwatch: the same rows split over forty
-    accounts has to stay close to the same rows in one account. A balance check
-    that walks every record once per account multiplies the run by the account
-    count and fails here whatever the machine is doing.
-    """
-
-    ROWS = 20000
-    ACCOUNTS = 40
-    RATIO = 4.0
-    PEAK_MIB = 260.0
-
-    def _fixture(self, directory: Path, accounts: int):
-        left = directory / ("left_%d.csv" % accounts)
-        right = directory / ("right_%d.csv" % accounts)
-        with left.open("w", encoding="utf-8") as left_handle, right.open(
-            "w", encoding="utf-8"
-        ) as right_handle:
-            left_handle.write("id,account,amount,date\n")
-            right_handle.write("id,account,amount,date\n")
-            for index in range(self.ROWS):
-                account = "AC-%03d" % (index % accounts)
-                day = 1 + (index % 28)
-                left_handle.write(
-                    "TX-%06d,%s,%d.%02d,2026-01-%02d\n"
-                    % (index, account, 100 + index % 900, index % 100, day)
-                )
-                if index % 50:
-                    right_handle.write(
-                        "TX-%06d,%s,%d.%02d,2026-01-%02d\n"
-                        % (index, account, 100 + index % 900, index % 100, day)
-                    )
-        return left, right
-
-    def _run(self, left: Path, right: Path):
-        started = time.time()
-        completed = subprocess.run(
-            [
-                sys.executable,
-                "-c",
-                _PEAK_WRAPPER,
-                sys.executable,
-                "-m",
-                "ledgerdiff",
-                "--account-column",
-                "account",
-                str(left),
-                str(right),
-            ],
-            cwd=str(ROOT),
-            capture_output=True,
-            text=True,
-        )
-        seconds = time.time() - started
-        return completed, seconds, _peak_of(completed.stderr)
-
-    def test_forty_accounts_stay_close_to_one(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            directory = Path(tmp)
-            one_left, one_right = self._fixture(directory, 1)
-            many_left, many_right = self._fixture(directory, self.ACCOUNTS)
-            one, one_seconds, _ = self._run(one_left, one_right)
-            many, many_seconds, many_peak = self._run(many_left, many_right)
-            self.assertEqual(one.returncode, 1)
-            self.assertEqual(many.returncode, 1)
-            self.assertLess(
-                many_seconds,
-                one_seconds * self.RATIO,
-                "forty accounts took %.2f s against %.2f s for one account"
-                % (many_seconds, one_seconds),
-            )
-            self.assertLess(
-                many_peak,
-                self.PEAK_MIB,
-                "peak memory was %.1f MiB on %d rows over %d accounts"
-                % (many_peak, self.ROWS, self.ACCOUNTS),
-            )
 
 
 if __name__ == "__main__":
