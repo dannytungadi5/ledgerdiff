@@ -28,7 +28,7 @@ Run the tests with one command:
 python3 -m unittest discover -s tests -t .
 ```
 
-140 tests, about 3 seconds. That is the only test command; it needs nothing but Python.
+149 tests, about 4 seconds. That is the only test command; it needs nothing but Python.
 
 Self verification, also one command:
 
@@ -53,7 +53,7 @@ Last run **2026-12-20 (UTC)**, from a fresh clone in a new virtual environment w
 
 | What | Command | Result |
 | ---- | ------- | ------ |
-| Test suite | `python3 -m unittest discover -s tests -t .` | 140 discovered, 140 ran, 140 passed, 0 failed, 0 skipped, 3.4 s |
+| Test suite | `python3 -m unittest discover -s tests -t .` | 149 discovered, 149 ran, 149 passed, 0 failed, 0 skipped, 3.563 s |
 | Self verification | `python3 verify.py` | 4 of 4 checks passed |
 | Example run | `python3 -m ledgerdiff examples/ledger_a.csv examples/ledger_b.csv` | 4 differences, 1 note, exit code 1 |
 | Benchmark | `python3 benchmark.py` | 20000 rows against 19626 rows, 1197 differences, 1.778 s |
@@ -107,6 +107,8 @@ Inside `ledgerdiff/`, one module per concern: `csvio.py` reads bytes into rows a
 
 ## Per account mode
 
+A ledger often holds several accounts, and the comparison can take that into account in two ways. With two single files, `--account-column account` matches rows only inside the same account value. With two directories, each file is one account and the account id is the file name without its extension, so `left/ACC-1.csv` is compared with `right/ACC-1.csv`. An account with no counterpart on the other side is reported once as `account_missing_in_b` or `account_missing_in_a`, with its row count and total, instead of being treated as zero rows; its rows are not listed one by one. A directory on one side and a file on the other is a usage error.
+
 A ledger often holds several accounts. `--account-column account` matches rows only inside the same account value, so the same key in two accounts cannot be paired across accounts. In this mode the tool also compares the total of each account on both sides: `balance_mismatch` is a difference, `balance_ok` is a note. The totals check is the second signal, and it catches what row level tolerance can absorb: three rows each 0.40 above the other side are each inside a 0.50 tolerance, while their account total is 1.20 out. `--no-balance-check` turns it off.
 
 ## Tolerance
@@ -140,7 +142,7 @@ A ledger often holds several accounts. `--account-column account` matches rows o
 
 ## Reasons in the report
 
-Differences: `only_in_a`, `only_in_b`, `amount_outside_tolerance`, `date_mismatch`, `duplicate_count_mismatch`, `field_mismatch`, `missing_amount`, `missing_key`, `missing_account`, `balance_mismatch`, `unparseable_amount`, `unparseable_date`.
+Differences: `only_in_a`, `only_in_b`, `amount_outside_tolerance`, `date_mismatch`, `duplicate_count_mismatch`, `field_mismatch`, `missing_amount`, `missing_key`, `missing_account`, `balance_mismatch`, `account_missing_in_a`, `account_missing_in_b`, `unparseable_amount`, `unparseable_date`.
 
 Notes, which explain something without changing the exit code: `within_tolerance`, `date_timezone_conflict`, `naive_assumed_utc`, `day_precision`, `duplicate_exact`, `duplicate_field_order`, `ambiguous_pairing`, `large_group_greedy`, `balance_ok`.
 
