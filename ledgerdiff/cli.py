@@ -21,6 +21,7 @@ from .matching import (
     prepare_table,
 )
 from .model import InputError, UsageError
+from . import budget
 from .partition import PartitionNotPossible, match_by_account
 from .report import SideView, escape_text, render_json, render_text
 from .status import (
@@ -239,6 +240,14 @@ def build_parser() -> argparse.ArgumentParser:
         "--no-notes",
         action="store_true",
         help="hide explanatory notes and print differences only",
+    )
+    parser.add_argument(
+        "--ignore-memory-guard",
+        action="store_true",
+        help=(
+            "run even when the pair is larger than this machine can be expected "
+            "to hold; the estimate is printed when it refuses"
+        ),
     )
     parser.add_argument(
         "--version",
@@ -549,6 +558,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             raise UsageError(
                 "in directory mode each file is one account; --account-column is for single files"
             )
+        if not left_is_dir:
+            refusal = budget.check(
+                budget.input_bytes((args.left, args.right)),
+                bool(config.account_column),
+                budget.available_bytes(),
+                allow=args.ignore_memory_guard,
+            )
+            if refusal is not None:
+                raise InputError(refusal)
         if left_is_dir:
             left = prepare_directory(
                 args.left,
