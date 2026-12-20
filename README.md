@@ -30,7 +30,7 @@ python3 -m unittest discover -s tests -t .
 
 <!-- evidence:tests:start -->
 
-291 tests, about 92 seconds.
+300 tests, about 91 seconds.
 
 <!-- evidence:tests:end -->
 
@@ -56,12 +56,12 @@ What that does not prove, stated plainly. The fingerprint proves the covered con
 
 | Item | Command | What the last run measured |
 | ---- | ------- | -------------------------- |
-| Test suite | `python3 -m unittest discover -s tests -t .` | 291 discovered, 291 ran, 291 passed, 0 failed, 0 errors, 0 skipped, 91.528 s |
-| Self verification | `python3 verify.py` | 6/6 checks passed, 0 failed, 291 tests ran |
-| Benchmark | `python3 benchmark.py` | 20000 rows against 19626 rows, 1197 differences, 2.353 s, peak memory 122.6 MiB |
-| Fuzz run | `python3 fuzz.py --cases 300` | 300 cases from 7 corpus files, 0 crashes, 0 timeouts, 16.687 s |
+| Test suite | `python3 -m unittest discover -s tests -t .` | 300 discovered, 300 ran, 300 passed, 0 failed, 0 errors, 0 skipped, 91.199 s |
+| Self verification | `python3 verify.py` | 6/6 checks passed, 0 failed, 300 tests ran |
+| Benchmark | `python3 benchmark.py` | 20000 rows against 19626 rows, 1197 differences, 2.398 s, peak memory 122.5 MiB |
+| Fuzz run | `python3 fuzz.py --cases 300` | 300 cases from 7 corpus files, 0 crashes, 0 timeouts, 16.286 s |
 
-Measured on 2026-12-20, 12:13 to 12:19 UTC, Python 3.10.12, on the tree with fingerprint `09b210762a7fbc170e5895f21ddfde105039cd05`, taken from commit `8ed3e97eda99` with a clean working tree.
+Measured on 2026-12-20, 12:47 to 12:53 UTC, Python 3.10.12, on the tree with fingerprint `891f678d41cef201ddbafdcefc6ff516dce844f0`, taken from commit `b37fdc9c94f0` with a clean working tree.
 
 <!-- evidence:table:end -->
 
@@ -84,7 +84,7 @@ Each of these either has a flag or appears in the report as a repair.
 - **Fuzzy keys.** Keys are compared after trimming and collapsing whitespace. There is no other normalisation.
 - **Exact arithmetic has a stated domain.** Amounts are exact decimals below 1e30 with at most 30 decimal places, and totals are exact up to 80 significant digits, which covers a million rows of the largest amount. Inside that domain nothing is rounded, converted to float or normalised through a precision-limited operation; outside it an amount is refused as `amount_out_of_range` rather than rounded. The earlier build was exact only to 28 significant digits: beyond that a fingerprint or an account total could round silently. Every number in this README is inside the exact domain, so none of them moved when the policy was pinned.
 - **Input size.** Each file is capped at 64 MiB, 1,000,000 data rows and 1 MiB per field by default; anything above exits 3 with the limit named, and `--max-bytes` / `--max-rows` move the caps. **Those are limits on what the tool accepts, not on the memory it needs.** With `--account-column` the two files are walked once each, split by account, and reconciled one account at a time, so peak memory no longer follows the size of both files at once. What it follows then is the merged result: one decision per key group, holding the rows that pair. That is the floor both paths share, and a pair whose keys are nearly all distinct still costs memory in proportion to its rows. On the pair measured for `DECISIONS.md`, 300,000 rows over 40 accounts, the partitioned path peaked at 1,160.9 MiB against 1,588.9 MiB for the whole-file path, 27% less, and adding accounts from there does not lower it further because the floor is the result and not the input. The 123 MiB figure in the results table is one recorded benchmark of a 0.64 MB pair, not a ceiling.
-- **The memory guard.** Before any file is read, the tool estimates the peak from the actual size of the input, compares it with the memory the machine reports as free, and refuses with exit 3 when the estimate does not fit. The estimate takes the larger of two measured terms, the bytes read and the rows parsed, because a ledger of very short rows costs about 6.6 KiB per row and only 16 bytes of file: an estimate built from bytes alone was 2.1 times too low on such a pair. Two directories are measured as the sum of the files in them. The message carries the pair's size, its rows, the cost per row, the estimate and the free memory, and names `--ignore-memory-guard`, which is the only way past it. If the run still runs out of memory, it stops with exit 3 and a message instead of a traceback, and prints no partial report. The costs are measured, not guessed, and are stated in `ledgerdiff/budget.py` with the runs they came from. Two limits are worth knowing: a machine that cannot report its free memory is not guarded at all, and the estimate carries a margin over the largest run measured, so it refuses a pair that might have fitted as readily as one that would not.
+- **The memory guard.** Before any file is read, the tool estimates the peak from the actual size of the input, compares it with the memory the machine reports as free, and refuses with exit 3 when the estimate does not fit. The estimate takes the larger of two measured terms, the bytes read and the rows parsed, because a ledger of very short rows costs about 6.6 KiB per row and only 16 bytes of file: an estimate built from bytes alone was 2.1 times too low on such a pair. Rows are counted the way the reader reads them, so a bare carriage return ends a line and a line of nothing but spaces is not a row. A device, a pipe or a socket is never opened by the count; the reader refuses it a moment later with its own message. Two directories are measured as the sum of the files in them. The message carries the pair's size, its rows, the cost per row, the estimate and the free memory, and names `--ignore-memory-guard`, which is the only way past it. If the run still runs out of memory, it stops with exit 3 and a message instead of a traceback, and prints no partial report. The costs are measured, not guessed, and are stated in `ledgerdiff/budget.py` with the runs they came from. The estimate carries a margin: on the worst shape measured, a pair of 16-byte rows, it comes out about 2.2 times above the peak the run really used. So the risk this guard carries is a refusal of a pair that might have fitted, not a run that is accepted and then dies; `--ignore-memory-guard` is how a user takes that decision back. A machine that cannot report its free memory is not guarded at all.
 - **Non CSV input.** Delimited text only.
 - **Timezone names.** `UTC`, `GMT` and numeric offsets are understood. A named zone, meaning a region name instead of an offset, makes the date unparseable and the row is reported.
 - **Numeric dates with no evidence.** If every numeric date in a file has both parts at 12 or below, the file cannot say whether it is day first or month first. LedgerDiff assumes day first and flags every such cell with `ambiguous_date_order`. `--date-order mdy` changes the assumption.
@@ -278,7 +278,7 @@ python3 -m unittest tests.test_csv_reader.CsvReaderTest.test_mixed_delimiter_row
 
 ## Continuous integration
 
-`.github/workflows/verify.yml` runs on every push and pull request, on Python 3.10, 3.11 and 3.12. Those three are the versions this repository proves. `requires-python = ">=3.10"` in `pyproject.toml` is the wider claim that the tool is meant to run on anything newer; nothing above 3.12 is tested here, so nothing above 3.12 is claimed as proven. The steps are ordered: the exact arithmetic oracle first, then the full suite, then `verify.py`, then the fuzz run. The oracle goes first on purpose, because if arithmetic ever stops being exact it should fail before anything else reports success.
+`.github/workflows/verify.yml` runs on every push and pull request, on Python 3.10, 3.11 and 3.12. Those three are the versions this repository proves. The workflow holds `permissions: contents: read` and no other permission, uses only `actions/checkout` and `actions/setup-python`, and every one of its steps is a read: it checks the repository out, installs a Python, and runs the oracle, the suite, `verify.py` and the fuzz run. No step commits, pushes, tags or releases, and no secret is given to it, so the workflow cannot change anything in the repository it is checking. `requires-python = ">=3.10"` in `pyproject.toml` is the wider claim that the tool is meant to run on anything newer; nothing above 3.12 is tested here, so nothing above 3.12 is claimed as proven. The steps are ordered: the exact arithmetic oracle first, then the full suite, then `verify.py`, then the fuzz run. The oracle goes first on purpose, because if arithmetic ever stops being exact it should fail before anything else reports success.
 
 ## Five ways to try to break it
 

@@ -559,9 +559,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 "in directory mode each file is one account; --account-column is for single files"
             )
         if left_is_dir:
-            total_bytes, total_rows = budget.directory_files((args.left, args.right))
+            total_bytes, total_rows = budget.directory_files(
+                (args.left, args.right), args.max_bytes
+            )
         else:
-            total_bytes, total_rows = budget.measure((args.left, args.right))
+            total_bytes, total_rows = budget.measure(
+                (args.left, args.right), args.max_bytes
+            )
         refusal = budget.check(
             total_bytes,
             total_rows,
