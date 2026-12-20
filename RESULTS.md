@@ -22,21 +22,21 @@ moved.
 
 | Item | Value |
 | ---- | ----- |
-| Date of run | 2026-12-20, 08:47 to 08:49 UTC |
+| Date of run | 2026-12-20, 09:08 to 09:09 UTC |
 | Python | 3.10.12 |
 | Platform | Linux-7.3.4-x86_64-with-glibc2.35 |
 | Packages installed for the run | none; the tool and the suite import only the standard library |
 | Files installed from this repository | none; the tool is run from the checkout |
-| Commit measured | 091cb51018255badeb63cf893cf7b5a39cfede6a |
-| Working tree at that moment | 26 file(s) changed on top of that commit, listed in `evidence.json` |
-| Tree fingerprint (every file git reports, except this page, RESULTS.md and evidence.json) | `cc7535aa2aafe1cc7595ab09cd0b1901f97b90f7` |
-| Tests discovered, run and passed | 252, 252, 252 |
+| Commit measured | 1d7313d78451811c78f5538218874b2c2e30ac61 |
+| Working tree at that moment | 3 file(s) changed on top of that commit, listed in `evidence.json` |
+| Tree fingerprint (every file git reports, except this page, RESULTS.md and evidence.json) | `ebf895bfba96f501ba8189778105cd449de79eaa` |
+| Tests discovered, run and passed | 258, 258, 258 |
 | Tests failed, errors, skipped | 0, 0, 0 |
-| Suite duration | 14.948 s |
+| Suite duration | 22.161 s |
 | Self verification | 6/6 checks, 0 failed |
-| Fuzz cases, crashes, timeouts, seconds | 300, 0, 0, 19.013 |
+| Fuzz cases, crashes, timeouts, seconds | 300, 0, 0, 16.851 |
 | Benchmark rows a, rows b, matched, differences | 20000, 19626, 19626, 1197 |
-| Benchmark seconds, peak memory MiB | 2.600, 123.1 |
+| Benchmark seconds, peak memory MiB | 2.355, 122.7 |
 
 <!-- evidence:run:end -->
 
@@ -58,20 +58,20 @@ python3 -m unittest discover -s tests -t .
 Output, last lines:
 
 ```
-............................................................................................................................................................................................................................................................
+..................................................................................................................................................................................................................................................................
 ----------------------------------------------------------------------
-Ran 252 tests in 14.948s
+Ran 258 tests in 22.161s
 
 OK
 ```
 
-- tests discovered: 252
-- tests run: 252
-- passed: 252
+- tests discovered: 258
+- tests run: 258
+- passed: 258
 - failed: 0
 - errors: 0
 - skipped: 0
-- duration: 14.948 s
+- duration: 22.161 s
 
 <!-- evidence:suite:end -->
 
@@ -90,16 +90,16 @@ python3 verify.py
 Output:
 
 ```
-LedgerDiff self verification 2026-12-20T08:48:56+00:00
+LedgerDiff self verification 2026-12-20T09:09:15+00:00
 
-[pass] test suite               252 tests ran, 252 passed, 0 failed, 0 skipped
+[pass] test suite               258 tests ran, 258 passed, 0 failed, 0 skipped
 [pass] example reconciliation   4 differences, exit code 1, reasons amount_outside_tolerance, duplicate_count_mismatch, only_in_a, only_in_b
 [pass] hostile input            exit code 3, no traceback: True
 [pass] README example output    the README example block matches this run line for line
-[pass] evidence vs this tree    the recorded run still describes this tree (fingerprint cc7535aa2aaf)
+[pass] evidence vs this tree    commit 1d7313d78451 is in this history and the tree fingerprint still matches (ebf895bfba96)
 [pass] docs vs evidence         README.md and RESULTS.md match evidence.json
 
-Result: 6/6 checks passed, 0 failed, 252 tests ran
+Result: 6/6 checks passed, 0 failed, 258 tests ran
 ```
 
 <!-- evidence:verify:end -->
@@ -135,8 +135,8 @@ bytes in b: 623712
 matched rows: 19626
 differences: 1197
 notes: 0
-seconds: 2.600
-peak memory MiB: 123.1
+seconds: 2.355
+peak memory MiB: 122.7
 exit code: 1
 ```
 
@@ -163,7 +163,7 @@ cases: 300
 crashes: 0
 timeouts: 0
 exit codes: 0 x6, 1 x45, 3 x249
-seconds: 19.013
+seconds: 16.851
 ```
 
 <!-- evidence:fuzz:end -->
