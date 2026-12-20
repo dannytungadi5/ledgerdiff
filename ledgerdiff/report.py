@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import json
 import unicodedata
-from typing import Dict, List, Sequence
+from dataclasses import dataclass, field
+from typing import Dict, List, Optional, Sequence
 
 from . import __version__
 from .matching import Finding, MatchConfig, MatchResult, Prepared
@@ -12,44 +13,128 @@ from .model import format_decimal
 from .status import exit_code_for
 
 
-def _repair_summary(prepared: Prepared) -> str:
-    counts = prepared.table.repair_counts()
-    if not counts:
+@dataclass
+class SideView:
+    """What the report needs to know about one input file.
+
+    The whole-file path builds this from the parsed table. The account
+    partition builds it from what its streaming pass counted, because by then
+    the records are gone. Both then render the same lines, which is what makes
+    the two paths comparable line for line.
+    """
+
+    path: str
+    rows: int
+    delimiter: str
+    encoding: str
+    decimal_separator: Optional[str]
+    thousands_separator: Optional[str]
+    numbers_text: str
+    date_order: str
+    date_order_confident: bool
+    repairs: Dict[str, int] = field(default_factory=dict)
+    parts: List[Dict[str, object]] = field(default_factory=list)
+
+    @classmethod
+    def from_prepared(cls, prepared: Prepared) -> "SideView":
+        parts = [
+            {
+                "path": part.table.path,
+                "rows": len(part.table.rows),
+                "repairs": part.table.repair_counts(),
+            }
+            for part in prepared.parts
+        ]
+        rows = sum(part["rows"] for part in parts) if parts else len(prepared.table.rows)
+        return cls(
+            path=prepared.source or prepared.table.path,
+            rows=rows,
+            delimiter=prepared.table.delimiter,
+            encoding=prepared.table.encoding,
+            decimal_separator=prepared.number_format.decimal_separator,
+            thousands_separator=prepared.number_format.thousands_separator,
+            numbers_text=prepared.number_format.describe(),
+            date_order=prepared.date_order.order,
+            date_order_confident=prepared.date_order.confident,
+            repairs=prepared.table.repair_counts(),
+            parts=parts,
+        )
+
+    @classmethod
+    def from_facts(cls, facts) -> "SideView":
+        return cls(
+            path=facts.path,
+            rows=facts.rows,
+            delimiter=facts.delimiter,
+            encoding=facts.encoding,
+            decimal_separator=facts.number_format.decimal_separator,
+            thousands_separator=facts.number_format.thousands_separator,
+            numbers_text=facts.number_format.describe(),
+            date_order=facts.date_order.order,
+            date_order_confident=facts.date_order.confident,
+            repairs=dict(facts.repairs),
+        )
+
+    def as_json(self) -> Dict[str, object]:
+        return {
+            "path": self.path,
+            "rows": self.rows,
+            "delimiter": self.delimiter,
+            "encoding": self.encoding,
+            "number_format": {
+                "decimal_separator": self.decimal_separator,
+                "thousands_separator": self.thousands_separator,
+            },
+            "date_order": self.date_order,
+            "date_order_confident": self.date_order_confident,
+            "repairs": dict(self.repairs),
+            "parts": [dict(part) for part in self.parts],
+        }
+
+
+def _view(side) -> SideView:
+    """Accept either a parsed side or an already built view."""
+
+    return side if isinstance(side, SideView) else SideView.from_prepared(side)
+
+
+def _repair_summary(view: SideView) -> str:
+    if not view.repairs:
         return "none"
-    return ", ".join("%s x%d" % (code, count) for code, count in sorted(counts.items()))
+    return ", ".join(
+        "%s x%d" % (code, count) for code, count in sorted(view.repairs.items())
+    )
 
 
-def _file_lines(prepared: Prepared, label: str) -> List[str]:
-    if prepared.parts:
-        total_rows = sum(len(part.table.rows) for part in prepared.parts)
+def _file_lines(view: SideView, label: str) -> List[str]:
+    if view.parts:
         lines = [
             "  %s: %s, %d account file(s), %d rows in total"
-            % (label, _safe(prepared.source or prepared.table.path), len(prepared.parts), total_rows)
+            % (label, _safe(view.path), len(view.parts), view.rows)
         ]
-        for part in prepared.parts[:10]:
-            name = _safe(part.table.path.rsplit("/", 1)[-1])
-            counts = part.table.repair_counts()
-            line = "    %-28s rows: %d" % (name, len(part.table.rows))
-            if counts:
+        for part in view.parts[:10]:
+            name = _safe(str(part["path"]).rsplit("/", 1)[-1])
+            line = "    %-28s rows: %d" % (name, part["rows"])
+            if part["repairs"]:
                 line += "  repairs: " + ", ".join(
-                    "%s x%d" % (code, count) for code, count in sorted(counts.items())
+                    "%s x%d" % (code, count)
+                    for code, count in sorted(part["repairs"].items())
                 )
             lines.append(line)
-        if len(prepared.parts) > 10:
-            lines.append("    ... %d more file(s)" % (len(prepared.parts) - 10))
+        if len(view.parts) > 10:
+            lines.append("    ... %d more file(s)" % (len(view.parts) - 10))
         return lines
-    table = prepared.table
     lines = [
-        "  %s: %s" % (label, _safe(table.path)),
-        "    rows: %d" % len(table.rows),
-        "    delimiter: %r, encoding: %s" % (table.delimiter, table.encoding),
-        "    numbers: %s" % _safe(prepared.number_format.describe()),
+        "  %s: %s" % (label, _safe(view.path)),
+        "    rows: %d" % view.rows,
+        "    delimiter: %r, encoding: %s" % (view.delimiter, view.encoding),
+        "    numbers: %s" % _safe(view.numbers_text),
         "    dates: %s order%s"
         % (
-            prepared.date_order.order,
-            "" if prepared.date_order.confident else " (no decisive evidence, day first assumed)",
+            view.date_order,
+            "" if view.date_order_confident else " (no decisive evidence, day first assumed)",
         ),
-        "    repairs: %s" % _repair_summary(prepared),
+        "    repairs: %s" % _repair_summary(view),
     ]
     return lines
 
@@ -190,11 +275,13 @@ def _decision_lines(decision, pair_limit: int = 4) -> List[str]:
 def render_text(
     result: MatchResult,
     config: MatchConfig,
-    left: Prepared,
-    right: Prepared,
+    left,
+    right,
     max_findings: int = 200,
     show_notes: bool = True,
 ) -> str:
+    left = _view(left)
+    right = _view(right)
     differences = result.differences
     notes = result.notes
     lines: List[str] = []
@@ -202,8 +289,8 @@ def render_text(
     lines.append(
         "comparing %s with %s"
         % (
-            _safe(left.source or left.table.path),
-            _safe(right.source or right.table.path),
+            _safe(left.path),
+            _safe(right.path),
         )
     )
     lines.append(
@@ -332,9 +419,11 @@ def _decision_dict(decision) -> Dict[str, object]:
 def render_json(
     result: MatchResult,
     config: MatchConfig,
-    left: Prepared,
-    right: Prepared,
+    left,
+    right,
 ) -> str:
+    left = _view(left)
+    right = _view(right)
     differences = result.differences
     payload = {
         "tool": "ledgerdiff",
@@ -357,52 +446,8 @@ def render_json(
             "date_granularity": config.date_granularity,
         },
         "files": {
-            "a": {
-                "path": left.source or left.table.path,
-                "rows": sum(len(part.table.rows) for part in left.parts)
-                if left.parts
-                else len(left.table.rows),
-                "delimiter": left.table.delimiter,
-                "encoding": left.table.encoding,
-                "number_format": {
-                    "decimal_separator": left.number_format.decimal_separator,
-                    "thousands_separator": left.number_format.thousands_separator,
-                },
-                "date_order": left.date_order.order,
-                "date_order_confident": left.date_order.confident,
-                "repairs": left.table.repair_counts(),
-                "parts": [
-                    {
-                        "path": part.table.path,
-                        "rows": len(part.table.rows),
-                        "repairs": part.table.repair_counts(),
-                    }
-                    for part in left.parts
-                ],
-            },
-            "b": {
-                "path": right.source or right.table.path,
-                "rows": sum(len(part.table.rows) for part in right.parts)
-                if right.parts
-                else len(right.table.rows),
-                "delimiter": right.table.delimiter,
-                "encoding": right.table.encoding,
-                "number_format": {
-                    "decimal_separator": right.number_format.decimal_separator,
-                    "thousands_separator": right.number_format.thousands_separator,
-                },
-                "date_order": right.date_order.order,
-                "date_order_confident": right.date_order.confident,
-                "repairs": right.table.repair_counts(),
-                "parts": [
-                    {
-                        "path": part.table.path,
-                        "rows": len(part.table.rows),
-                        "repairs": part.table.repair_counts(),
-                    }
-                    for part in right.parts
-                ],
-            },
+            "a": left.as_json(),
+            "b": right.as_json(),
         },
         "summary": {
             "matched": result.matched,

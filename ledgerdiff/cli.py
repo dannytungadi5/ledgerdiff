@@ -21,7 +21,8 @@ from .matching import (
     prepare_table,
 )
 from .model import InputError, UsageError
-from .report import escape_text, render_json, render_text
+from .partition import PartitionNotPossible, match_by_account
+from .report import SideView, escape_text, render_json, render_text
 from .status import (
     EXIT_DIFFERENCES,
     EXIT_INPUT,
@@ -571,33 +572,60 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 max_bytes=args.max_bytes,
                 max_rows=args.max_rows,
             )
+            result = match(left, right, config)
         else:
-            left = prepare_table(
-                read_table(
-                    args.left,
-                    delimiter=delimiter,
-                    encoding=args.encoding,
-                    max_bytes=args.max_bytes,
-                    max_rows=args.max_rows,
-                ),
-                "a",
-                config,
-                decimal_separator=decimal_a,
-                thousands_separator=thousands_a,
-            )
-            right = prepare_table(
-                read_table(
-                    args.right,
-                    delimiter=delimiter,
-                    encoding=args.encoding,
-                    max_bytes=args.max_bytes,
-                    max_rows=args.max_rows,
-                ),
-                "b",
-                config,
-                decimal_separator=decimal_b,
-                thousands_separator=thousands_b,
-            )
+            partitioned = None
+            if config.account_column and args.explain_key is None:
+                try:
+                    partitioned = match_by_account(
+                        args.left,
+                        args.right,
+                        config,
+                        read_options={
+                            "delimiter": delimiter,
+                            "encoding": args.encoding,
+                            "max_bytes": args.max_bytes,
+                            "max_rows": args.max_rows,
+                        },
+                        decimal_a=decimal_a,
+                        thousands_a=thousands_a,
+                        decimal_b=decimal_b,
+                        thousands_b=thousands_b,
+                    )
+                except PartitionNotPossible:
+                    partitioned = None
+            if partitioned is not None:
+                result, facts_left, facts_right = partitioned
+                left = SideView.from_facts(facts_left)
+                right = SideView.from_facts(facts_right)
+            else:
+                left = prepare_table(
+                    read_table(
+                        args.left,
+                        delimiter=delimiter,
+                        encoding=args.encoding,
+                        max_bytes=args.max_bytes,
+                        max_rows=args.max_rows,
+                    ),
+                    "a",
+                    config,
+                    decimal_separator=decimal_a,
+                    thousands_separator=thousands_a,
+                )
+                right = prepare_table(
+                    read_table(
+                        args.right,
+                        delimiter=delimiter,
+                        encoding=args.encoding,
+                        max_bytes=args.max_bytes,
+                        max_rows=args.max_rows,
+                    ),
+                    "b",
+                    config,
+                    decimal_separator=decimal_b,
+                    thousands_separator=thousands_b,
+                )
+                result = match(left, right, config)
         if args.explain_key is not None:
             lines = explain_key(left, right, config, args.explain_key)
             if not lines:
@@ -608,7 +636,6 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 return EXIT_INPUT
             _write("\n".join(escape_text(line) for line in lines) + "\n")
             return EXIT_OK
-        result = match(left, right, config)
         if args.write_config:
             _write_settings(Path(args.write_config), args)
         if args.format == "json":

@@ -160,27 +160,45 @@ def _two_digit_year(year: int) -> int:
     return 2000 + year if year < 70 else 1900 + year
 
 
-def infer_date_order(cells: Iterable[str]) -> DateOrder:
-    """Detect day-first versus month-first dates across one file."""
+class DateOrderVotes:
+    """Day-first versus month-first evidence collected one cell at a time.
 
-    day_first = 0
-    month_first = 0
-    for cell in cells:
+    ``infer_date_order`` is this object run over a whole file. The account
+    partition feeds the same object while it streams a file, so both paths
+    decide the order from the same cells in the same order.
+    """
+
+    def __init__(self) -> None:
+        self.day_first = 0
+        self.month_first = 0
+
+    def add(self, cell: str) -> None:
         match = _NUMERIC_DATE.match((cell or "").strip())
         if not match:
-            continue
+            return
         first = int(match.group(1))
         second = int(match.group(3))
         if first > 12 and second <= 12:
-            day_first += 1
+            self.day_first += 1
         elif second > 12 and first <= 12:
-            month_first += 1
-    evidence = {"day_first": day_first, "month_first": month_first}
-    if day_first and not month_first:
-        return DateOrder("dmy", True, evidence)
-    if month_first and not day_first:
-        return DateOrder("mdy", True, evidence)
-    return DateOrder("dmy", False, evidence)
+            self.month_first += 1
+
+    def result(self) -> DateOrder:
+        evidence = {"day_first": self.day_first, "month_first": self.month_first}
+        if self.day_first and not self.month_first:
+            return DateOrder("dmy", True, evidence)
+        if self.month_first and not self.day_first:
+            return DateOrder("mdy", True, evidence)
+        return DateOrder("dmy", False, evidence)
+
+
+def infer_date_order(cells: Iterable[str]) -> DateOrder:
+    """Detect day-first versus month-first dates across one file."""
+
+    votes = DateOrderVotes()
+    for cell in cells:
+        votes.add(cell)
+    return votes.result()
 
 
 def parse_date(text: str, order: Optional[DateOrder] = None) -> ParsedDate:

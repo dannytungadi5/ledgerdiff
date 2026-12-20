@@ -125,6 +125,10 @@ class _Scanner:
         self.field_started = False
         self.quote_closed = False
         self.rows: List[Tuple[int, List[str]]] = []
+        # When a sink is set, data rows go to it instead of being kept, so a
+        # file can be walked without holding it. The header is still kept here.
+        self.sink = None
+        self.rows_seen = 0
         self.repairs: List[Repair] = []
         self.crlf = 0
         self.cr_only = 0
@@ -193,8 +197,12 @@ class _Scanner:
         if len(self.fields) == 1 and self.fields[0].strip() == "":
             self.blank += 1
         else:
-            self.rows.append((self.row_start, self.fields))
-            if self.max_rows is not None and len(self.rows) - 1 > self.max_rows:
+            self.rows_seen += 1
+            if self.sink is not None and self.rows_seen > 1:
+                self.sink(self.row_start, self.fields)
+            else:
+                self.rows.append((self.row_start, self.fields))
+            if self.max_rows is not None and self.rows_seen - 1 > self.max_rows:
                 raise InputError(
                     "%s: more than %d data rows; raise it with --max-rows"
                     % (self.path, self.max_rows)
@@ -360,6 +368,217 @@ CHUNK_BYTES = 1024 * 1024
 MAX_BYTES = 64 * 1024 * 1024
 MAX_ROWS = 1000000
 MAX_FIELD_BYTES = 1024 * 1024
+
+
+def _repaired_row(
+    line: int, values: List[str], width: int, detected: str
+) -> Tuple[List[str], List[Repair]]:
+    """Apply the per-row repairs that both readers share.
+
+    A row can be split by the wrong delimiter, short of the header width, or
+    longer than it. The repairs are what the report counts, so the streaming
+    reader has to apply exactly the same ones as :func:`read_table`.
+    """
+
+    repairs: List[Repair] = []
+    row = RawRow(line=line, values=list(values), repairs=repairs)
+    resplit = _resplit_mixed_row(row, width, detected)
+    if resplit is not None:
+        values, repair = resplit
+        row.values = list(values)
+        repairs.append(repair)
+    if len(row.values) < width:
+        row.values = row.values + [""] * (width - len(row.values))
+        repairs.append(
+            Repair(
+                "short_row",
+                "%d column(s) missing; padded with empty values"
+                % (width - len(row.values)),
+                line,
+            )
+        )
+    elif len(row.values) > width:
+        repairs.append(
+            Repair(
+                "long_row",
+                "%d extra column(s) beyond the header were ignored"
+                % (len(row.values) - width),
+                line,
+            )
+        )
+        row.values = row.values[:width]
+    return row.values, repairs
+
+
+def scan_rows(
+    path: str,
+    on_row,
+    on_header=None,
+    delimiter: Optional[str] = None,
+    encoding: Optional[str] = None,
+    max_bytes: int = MAX_BYTES,
+    max_rows: int = MAX_ROWS,
+    max_field_bytes: int = MAX_FIELD_BYTES,
+) -> Tuple[List[str], str, str, List[Repair]]:
+    """Walk one ledger file, handing each data row to ``on_row``.
+
+    The same scanner, repairs, limits and encoding detection as :func:`read_table`,
+    but the rows are not kept: each data row is passed to the callback as
+    ``(line, values, repairs)``, already repaired the way :func:`read_table`
+    repairs it, and then dropped. That is what lets the account partition walk a
+    file without holding it.
+
+    Returns the header cells, the delimiter, the encoding and the file repairs.
+    """
+
+    file_path = Path(path)
+    if not file_path.exists():
+        raise InputError("%s: no such file" % path)
+    if file_path.is_dir():
+        raise InputError("%s: is a directory, not a ledger file" % path)
+    if not file_path.is_file():
+        raise InputError("%s: is not a regular file" % path)
+    try:
+        size = file_path.stat().st_size
+    except OSError as error:
+        raise InputError("%s: cannot be read (%s)" % (path, error.strerror))
+    if size > max_bytes:
+        raise InputError(
+            "%s: %d bytes is above the %d byte limit; raise it with --max-bytes"
+            % (path, size, max_bytes)
+        )
+    if size == 0:
+        raise InputError("%s: file is empty" % path)
+
+    file_repairs: List[Repair] = []
+    try:
+        handle = file_path.open("rb")
+    except OSError as error:
+        raise InputError("%s: cannot be read (%s)" % (path, error.strerror))
+
+    with handle:
+        try:
+            first = handle.read(PROBE_BYTES)
+        except OSError as error:
+            raise InputError("%s: cannot be read (%s)" % (path, error.strerror))
+        if not first.strip():
+            raise InputError("%s: file is empty" % path)
+
+        if encoding:
+            try:
+                decoder = codecs.getincrementaldecoder(encoding)()
+                text = decoder.decode(first)
+            except (LookupError, UnicodeDecodeError) as error:
+                raise InputError("%s: cannot decode as %s (%s)" % (path, encoding, error))
+            used_encoding = encoding
+        else:
+            try:
+                decoder = codecs.getincrementaldecoder("utf-8-sig")()
+                text = decoder.decode(first)
+                used_encoding = "utf-8"
+                if first.startswith(codecs.BOM_UTF8):
+                    file_repairs.append(Repair("bom", "stripped a UTF-8 byte order mark"))
+            except UnicodeDecodeError:
+                try:
+                    decoder = codecs.getincrementaldecoder("cp1252")()
+                    text = decoder.decode(first)
+                    used_encoding = "cp1252"
+                    file_repairs.append(
+                        Repair("encoding_cp1252", "file is not valid UTF-8; decoded as cp1252")
+                    )
+                except UnicodeDecodeError:
+                    decoder = codecs.getincrementaldecoder("utf-8")("replace")
+                    text = decoder.decode(first)
+                    used_encoding = "utf-8"
+                    file_repairs.append(
+                        Repair("encoding_replaced", "invalid byte sequences were replaced")
+                    )
+        text = text.replace("\ufeff", "")
+
+        detected = delimiter
+        mixed = False
+        if detected is None:
+            detected, mixed = detect_delimiter(text)
+        if mixed:
+            file_repairs.append(
+                Repair(
+                    "mixed_delimiters",
+                    "more than one delimiter splits this file consistently; "
+                    "read it as %s delimited" % delimiter_name(detected),
+                )
+            )
+
+        scanner = _Scanner(
+            "",
+            detected,
+            max_rows=max_rows,
+            max_field_bytes=max_field_bytes,
+            path=path,
+        )
+        def _sink(line, values):
+            if state["header"] is None:
+                state["header"] = _normalise_header(scanner.rows[0][1])[0]
+                if on_header is not None:
+                    on_header(state["header"])
+            repaired, repairs = _repaired_row(line, values, len(state["header"]), detected)
+            on_row(line, repaired, repairs)
+
+        state = {"header": None}
+        scanner.sink = _sink
+        scanner.feed(text)
+        total = len(first)
+        while True:
+            try:
+                chunk = handle.read(CHUNK_BYTES)
+            except OSError as error:
+                raise InputError("%s: cannot be read (%s)" % (path, error.strerror))
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > max_bytes:
+                raise InputError(
+                    "%s: more than the %d byte limit; raise it with --max-bytes"
+                    % (path, max_bytes)
+                )
+            try:
+                scanner.feed(decoder.decode(chunk))
+            except UnicodeDecodeError as error:
+                raise InputError(
+                    "%s: bytes near offset %d are not valid %s (%s)"
+                    % (path, total - len(chunk) + error.start, used_encoding, error.reason)
+                )
+        try:
+            scanner.feed(decoder.decode(b"", True))
+        except UnicodeDecodeError as error:
+            raise InputError(
+                "%s: the file ends inside a %s character (%s)"
+                % (path, used_encoding, error.reason)
+            )
+
+    scanner._finish()
+    if scanner.crlf:
+        file_repairs.append(Repair("crlf", "%d line ending(s) used CRLF" % scanner.crlf))
+    if scanner.cr_only:
+        file_repairs.append(Repair("cr", "%d line ending(s) used a bare CR" % scanner.cr_only))
+    if scanner.blank:
+        file_repairs.append(Repair("blank_line", "%d blank line(s) skipped" % scanner.blank))
+    if scanner.embedded_newlines:
+        file_repairs.append(
+            Repair(
+                "embedded_newline",
+                "%d line break(s) inside quoted fields were kept in the value"
+                % scanner.embedded_newlines,
+            )
+        )
+    if scanner.nul:
+        file_repairs.append(Repair("nul_byte", "%d NUL byte(s) removed" % scanner.nul))
+    file_repairs.extend(scanner.repairs)
+
+    if not scanner.rows:
+        raise InputError("%s: no rows found after removing blank lines" % path)
+    header_cells, header_repairs = _normalise_header(scanner.rows[0][1])
+    file_repairs.extend(header_repairs)
+    return header_cells, detected, used_encoding, file_repairs
 
 
 def read_table(
@@ -528,34 +747,8 @@ def read_table(
 
     rows: List[RawRow] = []
     for line, values in scanner.rows[1:]:
-        row_repairs: List[Repair] = []
-        row = RawRow(line=line, values=list(values), repairs=row_repairs)
-        resplit = _resplit_mixed_row(row, width, detected)
-        if resplit is not None:
-            values, repair = resplit
-            row.values = list(values)
-            row_repairs.append(repair)
-        if len(row.values) < width:
-            row.values = row.values + [""] * (width - len(row.values))
-            row_repairs.append(
-                Repair(
-                    "short_row",
-                    "%d column(s) missing; padded with empty values"
-                    % (width - len(row.values)),
-                    line,
-                )
-            )
-        elif len(row.values) > width:
-            row_repairs.append(
-                Repair(
-                    "long_row",
-                    "%d extra column(s) beyond the header were ignored"
-                    % (len(row.values) - width),
-                    line,
-                )
-            )
-            row.values = row.values[:width]
-        rows.append(row)
+        repaired, row_repairs = _repaired_row(line, values, width, detected)
+        rows.append(RawRow(line=line, values=repaired, repairs=row_repairs))
 
     if not rows:
         raise InputError("%s: header found but no data rows" % path)
