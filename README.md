@@ -28,7 +28,7 @@ Run the tests with one command:
 python3 -m unittest discover -s tests -t .
 ```
 
-159 tests, about 6 seconds. That is the only test command; it needs nothing but Python.
+161 tests, about 6 seconds. That is the only test command; it needs nothing but Python.
 
 Self verification, also one command:
 
@@ -53,10 +53,11 @@ Last run **2026-12-20 (UTC)**, from a fresh clone in a new virtual environment w
 
 | What | Command | Result |
 | ---- | ------- | ------ |
-| Test suite | `python3 -m unittest discover -s tests -t .` | 159 discovered, 159 ran, 159 passed, 0 failed, 0 skipped, 6.123 s |
+| Test suite | `python3 -m unittest discover -s tests -t .` | 161 discovered, 161 ran, 161 passed, 0 failed, 0 skipped, 6.328 s |
 | Self verification | `python3 verify.py` | 4 of 4 checks passed |
 | Example run | `python3 -m ledgerdiff examples/ledger_a.csv examples/ledger_b.csv` | 4 differences, 1 note, exit code 1 |
 | Benchmark | `python3 benchmark.py` | 20000 rows against 19626 rows, 1197 differences, 1.801 s |
+| Fuzz run | `python3 fuzz.py --cases 300` | 300 cases from 7 corpus files, 0 crashes, 0.330 s |
 
 The benchmark is deterministic: `python3 benchmark.py` with the default seed 7 always builds the same pair of files, so the row and difference counts can be reproduced exactly. The seconds depend on the machine and will move between runs.
 
@@ -79,9 +80,11 @@ Each of these either has a flag or appears in the report as a repair.
 ```
 ledgerdiff/   the tool: csvio, numbers, dates, matching, report, cli
 tests/        one test file per concern, plus hostile inputs and CLI checks
+tests/corpus/ seven malformed ledgers used as fuzz seeds
 examples/     the two ledgers used in the output below
 verify.py     one command that runs the suite and the example checks
 benchmark.py  one command that builds a pair of ledgers and times a run
+fuzz.py       one command that mutates the corpus and counts crashes
 ```
 
 Inside `ledgerdiff/`, one module per concern: `csvio.py` reads bytes into rows and records every repair, `numbers.py` parses amounts into exact decimals, `dates.py` parses and compares dates, `matching.py` normalises records and pairs them, `report.py` renders text or JSON, `cli.py` parses the command line and sets the exit code.
