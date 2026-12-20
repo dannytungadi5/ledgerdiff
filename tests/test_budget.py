@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from ledgerdiff import budget  # noqa: E402
-from tests.support import run_cli  # noqa: E402
+from tests.support import TempDirTestCase, run_cli  # noqa: E402
 
 MIB = 1024 * 1024
 EXAMPLES = ["examples/ledger_a.csv", "examples/ledger_b.csv"]
@@ -213,3 +213,247 @@ class TheRefusalExplainsItsArithmetic(unittest.TestCase):
         ):
             self.assertIn(piece, message)
         self.assertIn("582 B", message)
+
+
+class TheLargestAccountScanReadsWhatTheReaderReads(TempDirTestCase):
+    """The scan that finds the largest part uses the reader's delimiter and encoding.
+
+    It used to split every line on a comma, whatever the reader had resolved, so
+    on a semicolon or a tab file the whole row counted as one cell: the account
+    column was never found, the largest part came back as one cell a row, and
+    the estimate was low on exactly the path the term was added to protect.
+    """
+
+    def _read(self, path, delimiter):
+        from ledgerdiff.csvio import read_table
+
+        return read_table(path, delimiter=delimiter)
+
+    def _from_reader(self, path, delimiter, account_column):
+        """Cells per account, counted from the rows the reader parsed."""
+
+        table = self._read(path, delimiter)
+        index = table.header.index(account_column)
+        per_account = {}
+        for row in table.rows:
+            values = row.values
+            account = values[index] if index < len(values) else ""
+            per_account[account] = per_account.get(account, 0) + max(
+                len(values), len(table.header)
+            )
+        return per_account
+
+    def _check(self, delimiter, header, rows):
+        from ledgerdiff import budget
+
+        paths = []
+        for name in ("a.csv", "b.csv"):
+            path = self.dir / name
+            path.write_text(header + "\n" + rows, encoding="utf-8", newline="")
+            paths.append(str(path))
+        per_account = {}
+        for path in paths:
+            for account, cells in self._from_reader(
+                path, delimiter, "account"
+            ).items():
+                per_account[account] = per_account.get(account, 0) + cells
+        expected = max(per_account.values())
+        self.assertEqual(
+            budget.largest_account_cells(
+                tuple(paths), "account", delimiter=delimiter
+            ),
+            expected,
+        )
+        # And with the delimiter left to the scan, which must resolve the same
+        # one the reader would.
+        self.assertEqual(
+            budget.largest_account_cells(tuple(paths), "account"), expected
+        )
+
+    def test_a_semicolon_file(self) -> None:
+        self._check(
+            ";",
+            "id;account;amount;date",
+            "".join(
+                "K%03d;AC-%d;1;2026-01-01\n" % (i, i % 3) for i in range(30)
+            ),
+        )
+
+    def test_a_tab_file(self) -> None:
+        self._check(
+            "\t",
+            "id\taccount\tamount\tdate",
+            "".join(
+                "K%03d\tAC-%d\t1\t2026-01-01\n" % (i, i % 3) for i in range(30)
+            ),
+        )
+
+    def test_a_quoted_comma_in_a_cell_is_one_cell(self) -> None:
+        self._check(
+            ",",
+            "id,account,amount,date",
+            "".join(
+                'K%03d,"AC-%d, ltd",1,2026-01-01\n' % (i, i % 3) for i in range(30)
+            ),
+        )
+
+    def test_a_semicolon_file_reports_its_own_cell_count_in_the_refusal(self) -> None:
+        """The wired estimate is the one the scan measured, at the command line."""
+
+        from tests.support import run_cli, write_file
+
+        left = write_file(
+            str(self.dir / "a.csv"),
+            "id;account;amount;date\n"
+            + "".join("K%03d;AC-%d;1;2026-01-01\n" % (i, i % 3) for i in range(30)),
+        )
+        right = write_file(
+            str(self.dir / "b.csv"),
+            "id;account;amount;date\n"
+            + "".join("K%03d;AC-%d;1;2026-01-01\n" % (i, i % 3) for i in range(30)),
+        )
+        completed = run_cli(
+            ["--account-column", "account", left, right],
+            env={"LEDGERDIFF_AVAILABLE_BYTES": str(1)},
+        )
+        self.assertEqual(completed.returncode, 3, completed.stderr[-300:])
+        # 30 rows a side over three accounts is 10 rows a part, four cells a
+        # row, two files: 80 cells in the largest account against 240 in all.
+        self.assertIn("80 cell(s), counted on the largest account's part", completed.stderr)
+        self.assertNotIn("240 cell(s)", completed.stderr)
+
+
+class TheRefusalAddsUpToItsOwnTotal(unittest.TestCase):
+    """Every term the message prints is a term the estimate charged.
+
+    The partitioned message used to print the cost of every cell while the
+    estimate charged only the largest account's, so its own numbers did not add
+    up to the total it stated.
+    """
+
+    def test_the_partitioned_terms_sum_to_the_estimate(self) -> None:
+        from ledgerdiff import budget
+
+        measured = budget.terms(
+            4_600_392, 40_000, True, total_cells=2_000_000, largest_cells=500_000
+        )
+        self.assertEqual(
+            measured["floor"]
+            + measured["rows"]
+            + measured["bytes"]
+            + measured["cells"],
+            measured["estimate"],
+        )
+        self.assertEqual(measured["cells_count"], 500_000)
+        self.assertEqual(
+            measured["estimate"],
+            budget.estimate_peak_bytes(
+                4_600_392, 40_000, True, 2_000_000, largest_cells=500_000
+            ),
+        )
+
+    def test_the_message_prints_the_count_the_estimate_charged(self) -> None:
+        from ledgerdiff import budget
+
+        message = budget.check(
+            4_600_392,
+            40_000,
+            True,
+            available=1,
+            total_cells=2_000_000,
+            largest_cells=500_000,
+        )
+        self.assertIn("500000 cell(s)", message)
+        self.assertIn("counted on the largest account's part", message)
+        measured = budget.terms(
+            4_600_392, 40_000, True, total_cells=2_000_000, largest_cells=500_000
+        )
+        self.assertIn(budget._size(measured["cells"]), message)
+        self.assertIn(budget._size(measured["estimate"]), message)
+        self.assertNotIn("2000000 cell(s)", message)
+
+
+class ASpoollessRunIsEstimatedOnItsOwnFit(unittest.TestCase):
+    """A run that cannot open its scratch file holds its report, and is charged for it."""
+
+    def test_the_in_memory_estimate_is_higher_than_the_spooled_one(self) -> None:
+        from ledgerdiff import budget
+
+        spooled = budget.estimate_peak_bytes(4_600_392, 40_000, False, 2_000_000)
+        in_memory = budget.estimate_without_spool(4_600_392, 40_000, False, 2_000_000)
+        self.assertGreater(in_memory, spooled)
+
+    def test_a_pair_that_fits_spooled_and_not_in_memory_is_refused(self) -> None:
+        from ledgerdiff import budget
+
+        available = budget.estimate_peak_bytes(4_600_392, 40_000, False, 2_000_000) + 1
+        self.assertIsNone(
+            budget.check(
+                4_600_392, 40_000, False, available=available, total_cells=2_000_000
+            )
+        )
+        refusal = budget.check_without_spool(
+            4_600_392, 40_000, False, available=available, total_cells=2_000_000
+        )
+        self.assertIsNotNone(refusal)
+        self.assertIn("scratch file could not be opened", refusal)
+        self.assertIn("--ignore-memory-guard", refusal)
+
+
+class ThePartitionedByteTermIsChargedOnThePart(unittest.TestCase):
+    """The byte term follows the part, not the whole file, on the partitioned path."""
+
+    def test_the_byte_term_uses_the_largest_part(self) -> None:
+        from ledgerdiff import budget
+
+        whole = budget.terms(10_000_000, 400, True, total_cells=2_000)
+        part = budget.terms(
+            10_000_000, 400, True, total_cells=2_000, largest_bytes=250_000
+        )
+        self.assertEqual(whole["bytes"], int(budget.PARTITIONED_PER_BYTE * 10_000_000))
+        self.assertEqual(part["bytes"], int(budget.PARTITIONED_PER_BYTE * 250_000))
+        self.assertLess(part["estimate"], whole["estimate"])
+
+    def test_a_long_row_pair_in_one_account_is_charged_for_its_bytes(self) -> None:
+        from ledgerdiff import budget
+
+        one = budget.terms(
+            120_000_000, 400, True, total_cells=2_000,
+            largest_cells=200, largest_bytes=120_000_000,
+        )
+        self.assertEqual(one["bytes_count"], 120_000_000)
+        self.assertEqual(one["bytes"], int(budget.PARTITIONED_PER_BYTE * 120_000_000))
+        # With one account the part is the whole file, which is the case that
+        # was 2.43 times under when the term was 0.2 of it.
+        self.assertGreater(one["bytes"], 100_000_000)
+        # With two, half the file is in memory and half the term is charged.
+        two = budget.terms(
+            120_000_000, 400, True, total_cells=2_000,
+            largest_cells=100, largest_bytes=60_000_000,
+        )
+        self.assertEqual(two["bytes"], int(budget.PARTITIONED_PER_BYTE * 60_000_000))
+        self.assertLess(two["estimate"], one["estimate"])
+
+    def test_the_part_is_the_heaviest_account(self) -> None:
+        import tempfile
+        from pathlib import Path
+
+        from ledgerdiff import budget
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            paths = []
+            for name in ("a.csv", "b.csv"):
+                path = root / name
+                path.write_text(
+                    "id,account,amount,date,note\n"
+                    "K1,AC-0,1,2026-01-01,short\n"
+                    "K2,AC-1,1,2026-01-01,%s\n" % ("y" * 5000),
+                    encoding="utf-8",
+                )
+                paths.append(str(path))
+            cells, part_bytes = budget.largest_account_part(tuple(paths), "account")
+        # Both accounts hold one row of five cells a file; AC-1's row carries
+        # 5,000 bytes and AC-0's does not, so the part charged is AC-1's.
+        self.assertEqual(cells, 10)
+        self.assertEqual(part_bytes, 2 * (len("K2,AC-1,1,2026-01-01,") + 5000 + 1))

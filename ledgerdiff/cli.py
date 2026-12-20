@@ -580,10 +580,17 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         )
         # The partitioned path holds one account's part, so its cell term is
         # charged on the largest part rather than on the whole file.
-        largest_cells = (
-            budget.largest_account_cells((args.left, args.right), config.account_column)
+        # The partitioned path holds one account's part, so its cell and byte
+        # terms are charged on the largest part rather than on the whole file.
+        largest_cells, largest_bytes = (
+            budget.largest_account_part(
+                (args.left, args.right),
+                config.account_column,
+                delimiter=delimiter,
+                encoding=args.encoding,
+            )
             if will_partition
-            else None
+            else (None, None)
         )
         refusal = budget.check(
             total_bytes,
@@ -593,6 +600,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             allow=args.ignore_memory_guard,
             total_cells=total_cells,
             largest_cells=largest_cells,
+            largest_bytes=largest_bytes,
         )
         if refusal is not None:
             raise InputError(refusal)
@@ -605,11 +613,27 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         try:
             spool = Spool()
         except OSError:
-            # The run was admitted against the spooled estimate and will now hold
-            # what the spool would have carried. That is the one path where the
-            # estimate is low, it is named in the README, and it is reachable
-            # only on a machine with no writable temporary directory.
+            # No scratch file, so the run will hold the findings and decisions
+            # the spool would have written. The estimate that admitted it
+            # describes the spooled run, so the in-memory path is estimated on
+            # its own fit before it is allowed to start: the path that will run
+            # is the path that has to fit.
+            refusal = budget.check_without_spool(
+                total_bytes,
+                total_rows,
+                will_partition,
+                budget.available_bytes(),
+                allow=args.ignore_memory_guard,
+                total_cells=total_cells,
+                largest_cells=largest_cells,
+                largest_bytes=largest_bytes,
+            )
+            if refusal is not None:
+                raise InputError(refusal)
             spool = None
+        # The check that admits the path that actually runs: the spooled fit
+        # when there is a scratch file, the in-memory fit when there is not.
+        recheck = budget.check if spool is not None else budget.check_without_spool
         if left_is_dir:
             left = prepare_directory(
                 args.left,
@@ -663,7 +687,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     # both files whole, which needs more memory than the plan
                     # that was checked. The path that will run is the one that
                     # has to fit.
-                    refusal = budget.check(
+                    refusal = recheck(
                         total_bytes,
                         total_rows,
                         False,
@@ -671,6 +695,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         allow=args.ignore_memory_guard,
                         total_cells=total_cells,
                         largest_cells=None,
+                        largest_bytes=None,
                     )
                     if refusal is not None:
                         raise InputError(refusal)

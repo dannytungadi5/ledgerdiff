@@ -22,25 +22,25 @@ moved.
 
 | Item | Value |
 | ---- | ----- |
-| Date of run | 2026-12-20, 20:27 to 20:30 UTC |
+| Date of run | 2026-12-20, 20:52 to 20:55 UTC |
 | Python | 3.10.12 |
 | Platform | Linux-7.3.4-x86_64-with-glibc2.35 |
 | Packages installed for the run | none; the tool and the suite import only the standard library |
 | Files installed from this repository | none; the tool is run from the checkout |
-| Commit measured | 94fe6c34236a34a8678c4fcf246af2a63a2d6348 |
+| Commit measured | 1b90a0a87404098ee3af329f186f4d7de17f333f |
 | Working tree at that moment | clean |
-| Tree fingerprint (every file git reports, except this page, RESULTS.md and evidence.json) | `070078727b7954403cb8b59d14eda5119247621e` |
-| Tests discovered, run and passed | 352, 352, 352 |
+| Tree fingerprint (every file git reports, except this page, RESULTS.md and evidence.json) | `5d75735214c75a1b8a1773c591c8cab38435963f` |
+| Tests discovered, run and passed | 366, 366, 366 |
 | Tests failed, errors, skipped | 0, 0, 0 |
-| Suite duration | 41.621 s |
+| Suite duration | 43.424 s |
 | Self verification | 6/7 checks, 0 failed, 1 skipped |
-| Fuzz cases, crashes, timeouts, seconds | 300, 0, 0, 16.747 |
+| Fuzz cases, crashes, timeouts, seconds | 300, 0, 0, 16.990 |
 | Benchmark rows a, rows b, matched, differences | 20000, 19626, 19626, 1197 |
-| Benchmark seconds, peak memory MiB | 3.222, 109.1 |
+| Benchmark seconds, peak memory MiB | 3.190, 109.2 |
 
 <!-- evidence:run:end -->
 
-The four steps in CI on every push are the exact arithmetic oracle, the full suite, `verify.py` and the fuzz run, on Python 3.10, 3.11 and 3.12:
+The four steps in CI on every push are the exact arithmetic oracle, the full suite, `verify.py` and the fuzz run, on Python 3.10, 3.11 and 3.12, and a fifth job runs the heavy measurements in `tests_heavy` on Python 3.12 on Linux:
 <https://github.com/dannytungadi5/ledgerdiff/actions/workflows/verify.yml>. The
 numbers below are one local run, with the window and the tree it was taken from;
 the CI runs are the check that they still hold on the three versions. The benchmark is not one of those steps: it does not run in CI, so its two lines above are this local run only and no job re-measures them.
@@ -58,20 +58,20 @@ python3 -m unittest discover -s tests -t .
 Output, last lines:
 
 ```
-................................................................................................................................................................................................................................................................................................................................................................
+..............................................................................................................................................................................................................................................................................................................................................................................
 ----------------------------------------------------------------------
-Ran 352 tests in 41.621s
+Ran 366 tests in 43.424s
 
 OK
 ```
 
-- tests discovered: 352
-- tests run: 352
-- passed: 352
+- tests discovered: 366
+- tests run: 366
+- passed: 366
 - failed: 0
 - errors: 0
 - skipped: 0
-- duration: 41.621 s
+- duration: 43.424 s
 
 This is the suite a judge runs anywhere: `tests`, on the version of Python
 that ran it. The peak measurements are not in it. They live in
@@ -111,20 +111,20 @@ chosen pairing:
   a2    <-> b2     cost 2 1 0 0.090909 0
 
 
-LedgerDiff self verification 2026-12-20T20:29:45+00:00
+LedgerDiff self verification 2026-12-20T20:54:48+00:00
 
 record = the check compares against the recorded run in evidence.json
 local  = the check measures this checkout only and has no recorded counterpart
 
-[pass] test suite               record 352 tests ran, 352 passed, 0 failed, 0 skipped
+[pass] test suite               record 366 tests ran, 366 passed, 0 failed, 0 skipped
 [pass] example reconciliation   local  4 differences, exit code 1, reasons amount_outside_tolerance, duplicate_count_mismatch, only_in_a, only_in_b
 [pass] hostile input            local  exit code 3, no traceback: True
 [pass] README example output    local  the README example block matches this run line for line
-[pass] counts vs the record     record the 352 tests this run counted are the 352 the record holds
+[pass] counts vs the record     record the 366 tests this run counted are the 366 the record holds
 [skip] checkout vs the record   record this working tree has 3 uncommitted file(s) (README.md, RESULTS.md, evidence.json), so it is not the tree the record describes; the checks that re-measure the code still ran
 [pass] docs vs the record       record README.md and RESULTS.md match evidence.json
 
-Result: 6/7 checks passed, 0 failed, 1 skipped, 352 tests ran
+Result: 6/7 checks passed, 0 failed, 1 skipped, 366 tests ran
 Compared against the record: 4 of 7 checks. The other 3 measure this checkout only.
 ```
 
@@ -161,8 +161,8 @@ bytes in b: 623712
 matched rows: 19626
 differences: 1197
 notes: 0
-seconds: 3.222
-peak memory MiB: 109.1
+seconds: 3.190
+peak memory MiB: 109.2
 exit code: 1
 ```
 
@@ -189,7 +189,7 @@ cases: 300
 crashes: 0
 timeouts: 0
 exit codes: 0 x6, 1 x45, 3 x249
-seconds: 16.747
+seconds: 16.990
 ```
 
 <!-- evidence:fuzz:end -->
