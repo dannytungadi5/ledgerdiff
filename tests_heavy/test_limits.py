@@ -65,10 +65,12 @@ class TheEstimateCountsRows(unittest.TestCase):
             _short_rows(right, 60000)
             total_bytes, total_rows = budget.measure((str(left), str(right)))
             # These rows are about 16 bytes each: an estimate built from bytes
-            # alone came to 188 MiB against a real peak of 386 MiB.
+            # alone comes to 35 MiB against a real peak of 274.1 MiB on this
+            # shape, which was 386 MiB before findings and decisions moved to
+            # disk. The row term is what carries it either way.
             self.assertLess(total_bytes / total_rows, 25)
             estimate = budget.estimate_peak_bytes(total_bytes, total_rows, False)
-            self.assertGreaterEqual(estimate / MIB, 386)
+            self.assertGreaterEqual(estimate / MIB, 274)
 
     def test_the_rows_term_takes_over_when_rows_are_dense(self):
         dense = budget.estimate_peak_bytes(1 * MIB, 200000, partitioned=False)

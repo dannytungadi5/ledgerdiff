@@ -47,8 +47,7 @@ from .dates import DateOrder, DateOrderVotes
 from .findings import _account_sort_key
 from .matching import (
     ColumnPlan,
-    _assign_decision_ids,
-    _link_decisions,
+    _finalise,
     MatchConfig,
     MatchResult,
     Prepared,
@@ -272,6 +271,7 @@ def match_by_account(
     thousands_a=None,
     decimal_b=None,
     thousands_b=None,
+    spool=None,
 ) -> Tuple[MatchResult, SideFacts, SideFacts]:
     """Reconcile two files one account at a time.
 
@@ -317,7 +317,7 @@ def match_by_account(
             emit_schema=False,
         )
 
-        merged = MatchResult()
+        merged = MatchResult(spool)
         for finding in plan.schema_findings:
             merged.findings.append(finding)
             merged.stats[finding.code] = merged.stats.get(finding.code, 0) + 1
@@ -333,10 +333,10 @@ def match_by_account(
                 thousands_a,
                 decimal_b,
                 thousands_b,
+                spool,
             )
             _merge(merged, part)
-        _assign_decision_ids(merged.decisions)
-        _link_decisions(merged)
+        _finalise(merged)
     return merged, facts_left, facts_right
 
 
@@ -351,6 +351,7 @@ def _match_one_account(
     thousands_a,
     decimal_b,
     thousands_b,
+    spool=None,
 ) -> MatchResult:
     """Reconcile the two parts of one account, or one side of a missing account."""
 
@@ -376,7 +377,7 @@ def _match_one_account(
     left, right = sides
     # The ids are assigned once, over the merged result, so a decision carries
     # the same id whether it was reconciled before or after another account.
-    return match(left, right, config, plan=plan, defer_ids=True)
+    return match(left, right, config, plan=plan, defer_ids=True, spool=spool)
 
 
 def _name_after_original(prepared: Prepared, path: str) -> None:

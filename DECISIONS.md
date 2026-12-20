@@ -463,3 +463,87 @@ Two defects came out of an end-to-end audit with judge-style inputs, and neither
 - Code: `ledgerdiff/budget.py`, `ledgerdiff/cli.py`, `ledgerdiff/matching.py`
 - Tests: `tests_heavy/test_wide_and_groups.py`, `tests/test_budget.py`
 
+## 51. The report is written out as the run makes it, and the report does not move
+
+The peak used to grow with the number of distinct keys: every finding and every
+decision was held until the report was written. On pairs whose keys are nearly
+all distinct, measured as one child process per run: 20,000 rows peaked at
+138.9 MiB for the text report and 354.6 for JSON, and 10,000 rows at 78.4 and
+186.1. Splitting that by stage showed where it went: the reader's own records
+were 56.1 MiB at 10,000 rows and 94.7 at 20,000 before any matching, matching
+added 60.7 MiB per ten thousand rows, and rendering the JSON added another
+168.5 on top of the payload it built and the one string it dumped.
+
+Findings and decisions now go to a temporary file as the run makes them, and
+the report is read back from it. The text report takes the first findings and
+decisions it prints; the JSON report is emitted a piece at a time by a writer
+that reproduces `json.dumps(indent=2)` byte for byte instead of building the
+object and then the string. Peak at 20,000 rows is now 109.8 MiB for text and
+109.7 for JSON, and at 10,000 rows 63.4 and 63.3: the report no longer costs
+anything the reader did not already cost.
+
+An id is the shortest prefix of a decision's digest that no other decision in
+the run shares, so a decision's id depends on every other decision and cannot
+be known while the run is still making them. The spool therefore holds the
+digest and the id is cut from it when the line is read back, which keeps the
+id rule exactly as it was. A finding that named its decision when it was made
+keeps it; one that did not, such as a balance or schema finding, is placed by
+the row it sits on, then by its key, then by its account, and the index for
+that is only built when such a finding exists.
+
+What this did not do is make the peak independent of size. The reader's records
+are proportional to rows, and on a near-all-distinct pair that is proportional
+to keys; 46.4 MiB per ten thousand rows remains, which is the reader's own
+term. Holding the rows fixed and raising the keys from 2,000 to 20,000 now
+costs 2.5 MiB, against 58.0 MiB in JSON mode and 16.9 in text before. The
+remaining key term is the digest of each decision and the index that places an
+unnamed finding, and the balance finding that names every decision of its
+account, which is in the report itself.
+
+The report is unchanged, and that is tested rather than argued: the hashes in
+`tests/spool_reference.json` were recorded from the build before this change
+on 200 generated pairs and the documented example, for the text report, the
+text report truncated to two findings, and the JSON report, and the test
+compares both the in-memory path and the spooled path against them, byte for
+byte, including the command line the README documents. A machine with no
+writable temporary directory falls back to holding the run in memory rather
+than failing, and the spool directory is removed however the run ends.
+
+- Code: `ledgerdiff/spool.py`, `ledgerdiff/matching.py`, `ledgerdiff/report.py`, `ledgerdiff/cli.py`, `ledgerdiff/partition.py`
+- Tests: `tests/test_spool_identity.py`, `tests/spool_fixtures.py`, `tests_heavy/test_spool_peak.py`
+
+## 52. The guard's constants were refitted when the report stopped holding the run
+
+Moving findings and decisions to disk halved the peak on most shapes and cut it
+far more on the partitioned path, and the estimate in `budget.py` still carried
+constants fitted to the peaks before it. Two calibration tests caught it: the
+tall narrow shape estimated 407.1 MiB against a real 198.1, and the partitioned
+short row shape 323.8 against 71.8, both past the 1 to 2 times band the tests
+hold. An estimate that far above the peak refuses pairs that would have fitted,
+which is a defect of the same kind as one that admits a pair that then dies.
+
+Seven shapes were measured again, one child process each, peak of the child:
+60,000 short rows a side at 274.1 MiB; 60,000 long rows at 305.6; 40,000 tall
+narrow rows at 216.1; 2,000 rows of 400 columns at 171.6; 20,000 rows of 50
+columns at 275.9; 200 rows of 300,000 characters at 149.9; and, partitioned,
+60,000 short rows over 40 accounts at 71.2, 60,000 long rows over 40 accounts at
+71.1, 200,000 short rows over 40 accounts at 198.6, 20,000 rows of 100 columns
+over 40 accounts at 44.2, and 200 rows of 300,000 characters over 40 accounts at
+31.9. A least squares fit with every coefficient held at zero or above gives
+1,830 bytes a row, 1.0 times the bytes and 87 bytes a cell whole-file, and 428
+bytes a row with no measurable cell or byte term partitioned, each scaled by 1.2:
+2,200 / 1.2 / 105 and 515 / 0.2 / 0. The partitioned byte term is kept at 0.2
+rather than the fitted zero because a pair of a few very long rows is the one
+shape where the partition's streaming could stop being true, and on that shape
+it estimates 1.73 times its peak rather than falling under it.
+
+The band after the refit is 1.15 to 1.21 times the peak whole-file and 1.01 to
+1.28 partitioned across those shapes. The very wide shapes barely moved, because
+there the memory is the cells in the reader rather than the run's result: 20,000
+by 200 is 825.0 MiB against 838.4 before, 600 by 5,000 is 537.9 against 537.9,
+and 100 by 50,000 is 1,031.3 against 1,031.2. The partitioned wide shape did
+move, from 372.6 MiB to 31.9.
+
+- Code: `ledgerdiff/budget.py`
+- Tests: `tests_heavy/test_calibration.py`, `tests_heavy/test_limits.py`, `tests_heavy/test_wide_and_groups.py`
+
