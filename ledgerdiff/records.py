@@ -1,0 +1,203 @@
+"""Record building and normalisation.
+
+A table of rows becomes a list of :class:`Record` objects: key values cleaned,
+amount parsed to an exact decimal, date parsed with the file's own convention,
+and every repair kept so the report can explain it.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from decimal import Decimal
+from pathlib import Path
+from typing import Dict, List, Optional, Sequence, Tuple
+
+from .csvio import read_table
+from .dates import DateOrder, ParsedDate, infer_date_order, parse_date
+from .model import InputError, Repair, Table, canonical_decimal
+from .numbers import NumberFormat, infer_number_format, parse_amount
+
+@dataclass
+class Record:
+    """One normalised transaction row."""
+
+    side: str
+    line: int
+    key: Tuple[str, ...]
+    amount: Optional[Decimal]
+    moment: Optional[ParsedDate]
+    values: Dict[str, str]
+    all_values: Dict[str, str] = field(default_factory=dict)
+    repairs: List[Repair] = field(default_factory=list)
+    problems: List[str] = field(default_factory=list)
+    account: Optional[str] = None
+
+    @property
+    def key_text(self) -> str:
+        return "|".join(self.key)
+
+@dataclass
+class Prepared:
+    """A table that has been resolved against the matching configuration."""
+
+    table: Table
+    records: List[Record]
+    number_format: NumberFormat
+    date_order: DateOrder
+    parts: List["Prepared"] = field(default_factory=list)
+    source: Optional[str] = None
+    compare_columns: List[str] = field(default_factory=list)
+
+def _clean_key(value: str) -> str:
+    return " ".join((value or "").split())
+
+def _clean_value(value: str) -> str:
+    return " ".join((value or "").split())
+
+def _require_column(table: Table, name: str, role: str) -> int:
+    index = table.index_of(name)
+    if index is None:
+        raise InputError(
+            "%s: %s column %r not found; columns present: %s"
+            % (table.path, role, name, ", ".join(table.header))
+        )
+    return index
+
+def prepare_table(
+    table: Table,
+    side: str,
+    config: MatchConfig,
+    decimal_separator: Optional[str] = None,
+    thousands_separator: Optional[str] = None,
+) -> Prepared:
+    """Turn a parsed table into normalised records."""
+
+    key_indexes = [_require_column(table, name, "key") for name in config.key_columns]
+    amount_index = _require_column(table, config.amount_column, "amount")
+    date_index = _require_column(table, config.date_column, "date")
+    compare_columns = list(config.compare_columns)
+
+    account_index = None
+    if config.account_column:
+        account_index = _require_column(table, config.account_column, "account")
+    number_format = infer_number_format(row.values[amount_index] for row in table.rows)
+    if decimal_separator is not None:
+        number_format.decimal_separator = decimal_separator
+    if thousands_separator is not None:
+        number_format.thousands_separator = thousands_separator
+    if config.compare_all:
+        reserved = set(key_indexes) | {amount_index, date_index}
+        for position, column in enumerate(table.header):
+            if position not in reserved and column not in compare_columns:
+                compare_columns.append(column)
+    for column in compare_columns:
+        _require_column(table, column, "compare")
+    date_order = infer_date_order(row.values[date_index] for row in table.rows)
+    if config.date_order in ("dmy", "mdy"):
+        date_order = DateOrder(config.date_order, True, {"forced": 1})
+
+    records: List[Record] = []
+    for row in table.rows:
+        repairs = list(row.repairs)
+        problems: List[str] = []
+        key_values = tuple(_clean_key(row.values[index]) for index in key_indexes)
+        if any(value == "" for value in key_values):
+            problems.append("missing_key")
+
+        parsed_amount = parse_amount(row.values[amount_index], number_format)
+        repairs.extend(parsed_amount.repairs)
+        if parsed_amount.value is None:
+            problems.append("unparseable_amount")
+
+        parsed_date = parse_date(row.values[date_index], date_order)
+        repairs.extend(parsed_date.repairs)
+        if not parsed_date.ok:
+            problems.append("unparseable_date")
+
+        account = None
+        if account_index is not None:
+            account = _clean_key(row.values[account_index])
+            if account == "":
+                account = "unknown"
+                problems.append("missing_account")
+
+        values = {name: _clean_value(table.value_at(row, name)) for name in compare_columns}
+        all_values = {
+            column: _clean_value(row.values[position])
+            for position, column in enumerate(table.header)
+            if position not in key_indexes
+        }
+        records.append(
+            Record(
+                side=side,
+                line=row.line,
+                key=key_values,
+                amount=parsed_amount.value,
+                moment=parsed_date if parsed_date.ok else None,
+                values=values,
+                all_values=all_values,
+                repairs=repairs,
+                problems=problems,
+                account=account,
+            )
+        )
+    return Prepared(table, records, number_format, date_order, compare_columns=compare_columns)
+
+def _fingerprint(record: Record) -> Tuple[str, str, Tuple[Tuple[str, str], ...]]:
+    amount = canonical_decimal(record.amount)
+    day = ""
+    if record.moment is not None and record.moment.utc_day() is not None:
+        day = record.moment.utc_day().isoformat()
+    return (amount, day, tuple(sorted(record.values.items())))
+
+def _value_signature(record: Record) -> Tuple[str, ...]:
+    return tuple(sorted(value for value in record.all_values.values() if value))
+
+def prepare_directory(
+    path: str,
+    side: str,
+    config: MatchConfig,
+    decimal_separator: Optional[str] = None,
+    thousands_separator: Optional[str] = None,
+) -> Prepared:
+    """Read every file in a directory, one account per file.
+
+    The account id is the file name without its extension, so an account that
+    exists on one side only is visible as an account, not as a pile of rows.
+    """
+
+    root = Path(path)
+    if not root.is_dir():
+        raise InputError("%s: is not a directory" % path)
+    files = sorted(
+        child for child in root.iterdir() if child.is_file() and not child.name.startswith(".")
+    )
+    if not files:
+        raise InputError("%s: no files to read in this directory" % path)
+
+    parts: List[Prepared] = []
+    for file_path in files:
+        table = read_table(str(file_path))
+        part = prepare_table(
+            table,
+            side,
+            config,
+            decimal_separator=decimal_separator,
+            thousands_separator=thousands_separator,
+        )
+        account = file_path.stem
+        for record in part.records:
+            record.account = account
+        parts.append(part)
+
+    records = [record for part in parts for record in part.records]
+    first = parts[0]
+    return Prepared(
+        table=first.table,
+        records=records,
+        number_format=first.number_format,
+        date_order=first.date_order,
+        parts=parts,
+        source=str(root),
+        compare_columns=list(first.compare_columns),
+    )

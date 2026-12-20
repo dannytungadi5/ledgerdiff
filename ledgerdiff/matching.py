@@ -1,11 +1,10 @@
-"""Record normalisation, key based matching, duplicate handling and tolerance.
+"""Key based matching.
 
-Matching a key that appears more than once is the hard part.  Two rows with the
-same key are paired by cost, not by the order they happen to sit in the file:
-an exact match on amount and date wins, then an amount match, then a date
-match, then the smallest relative difference.  When two different pairings cost
-the same the tool says so with an ``ambiguous_pairing`` note instead of quietly
-picking one.
+Rows that share a key are paired by cost, never by their position in the file.
+This module owns the pairing rules and the ``match`` entry point; record
+building lives in :mod:`ledgerdiff.records` and the reason vocabulary lives in
+:mod:`ledgerdiff.findings`. The names that used to live here are re-exported so
+existing imports keep working.
 """
 
 from __future__ import annotations
@@ -14,17 +13,33 @@ import itertools
 from collections import Counter
 from dataclasses import dataclass, field
 from decimal import Decimal
-from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
-from .csvio import read_table
+from .dates import compare_dates
+from .model import format_decimal
+from .records import (
+    Prepared,
+    Record,
+    _fingerprint,
+    _value_signature,
+    prepare_directory,
+    prepare_table,
+)
 
-from .dates import DateOrder, ParsedDate, compare_dates, infer_date_order, parse_date
-from .model import InputError, Repair, Table, canonical_decimal, format_decimal
-from .numbers import NumberFormat, infer_number_format, parse_amount
+__all__ = [
+    "Finding",
+    "MatchConfig",
+    "MatchResult",
+    "Prepared",
+    "Record",
+    "Tolerance",
+    "explain_key",
+    "match",
+    "prepare_directory",
+    "prepare_table",
+]
 
 MAX_ENUMERATED_GROUP = 7
-
 
 @dataclass
 class Tolerance:
@@ -60,7 +75,6 @@ class Tolerance:
         text += ", %s" % ("boundary included" if self.inclusive else "boundary excluded")
         return text
 
-
 @dataclass
 class MatchConfig:
     key_columns: Sequence[str] = ("id",)
@@ -75,40 +89,6 @@ class MatchConfig:
     compare_all: bool = False
     date_order: str = "auto"
 
-
-@dataclass
-class Record:
-    """One normalised transaction row."""
-
-    side: str
-    line: int
-    key: Tuple[str, ...]
-    amount: Optional[Decimal]
-    moment: Optional[ParsedDate]
-    values: Dict[str, str]
-    all_values: Dict[str, str] = field(default_factory=dict)
-    repairs: List[Repair] = field(default_factory=list)
-    problems: List[str] = field(default_factory=list)
-    account: Optional[str] = None
-
-    @property
-    def key_text(self) -> str:
-        return "|".join(self.key)
-
-
-@dataclass
-class Prepared:
-    """A table that has been resolved against the matching configuration."""
-
-    table: Table
-    records: List[Record]
-    number_format: NumberFormat
-    date_order: DateOrder
-    parts: List["Prepared"] = field(default_factory=list)
-    source: Optional[str] = None
-    compare_columns: List[str] = field(default_factory=list)
-
-
 @dataclass
 class Finding:
     """One line of the reconciliation report."""
@@ -120,7 +100,6 @@ class Finding:
     line_a: Optional[int] = None
     line_b: Optional[int] = None
     detail: Dict[str, str] = field(default_factory=dict)
-
 
 @dataclass
 class MatchResult:
@@ -136,118 +115,6 @@ class MatchResult:
     def notes(self) -> List[Finding]:
         return [finding for finding in self.findings if finding.severity == "note"]
 
-
-def _clean_key(value: str) -> str:
-    return " ".join((value or "").split())
-
-
-def _clean_value(value: str) -> str:
-    return " ".join((value or "").split())
-
-
-def _require_column(table: Table, name: str, role: str) -> int:
-    index = table.index_of(name)
-    if index is None:
-        raise InputError(
-            "%s: %s column %r not found; columns present: %s"
-            % (table.path, role, name, ", ".join(table.header))
-        )
-    return index
-
-
-def prepare_table(
-    table: Table,
-    side: str,
-    config: MatchConfig,
-    decimal_separator: Optional[str] = None,
-    thousands_separator: Optional[str] = None,
-) -> Prepared:
-    """Turn a parsed table into normalised records."""
-
-    key_indexes = [_require_column(table, name, "key") for name in config.key_columns]
-    amount_index = _require_column(table, config.amount_column, "amount")
-    date_index = _require_column(table, config.date_column, "date")
-    compare_columns = list(config.compare_columns)
-
-    account_index = None
-    if config.account_column:
-        account_index = _require_column(table, config.account_column, "account")
-    number_format = infer_number_format(row.values[amount_index] for row in table.rows)
-    if decimal_separator is not None:
-        number_format.decimal_separator = decimal_separator
-    if thousands_separator is not None:
-        number_format.thousands_separator = thousands_separator
-    if config.compare_all:
-        reserved = set(key_indexes) | {amount_index, date_index}
-        for position, column in enumerate(table.header):
-            if position not in reserved and column not in compare_columns:
-                compare_columns.append(column)
-    for column in compare_columns:
-        _require_column(table, column, "compare")
-    date_order = infer_date_order(row.values[date_index] for row in table.rows)
-    if config.date_order in ("dmy", "mdy"):
-        date_order = DateOrder(config.date_order, True, {"forced": 1})
-
-    records: List[Record] = []
-    for row in table.rows:
-        repairs = list(row.repairs)
-        problems: List[str] = []
-        key_values = tuple(_clean_key(row.values[index]) for index in key_indexes)
-        if any(value == "" for value in key_values):
-            problems.append("missing_key")
-
-        parsed_amount = parse_amount(row.values[amount_index], number_format)
-        repairs.extend(parsed_amount.repairs)
-        if parsed_amount.value is None:
-            problems.append("unparseable_amount")
-
-        parsed_date = parse_date(row.values[date_index], date_order)
-        repairs.extend(parsed_date.repairs)
-        if not parsed_date.ok:
-            problems.append("unparseable_date")
-
-        account = None
-        if account_index is not None:
-            account = _clean_key(row.values[account_index])
-            if account == "":
-                account = "unknown"
-                problems.append("missing_account")
-
-        values = {name: _clean_value(table.value_at(row, name)) for name in compare_columns}
-        all_values = {
-            column: _clean_value(row.values[position])
-            for position, column in enumerate(table.header)
-            if position not in key_indexes
-        }
-        records.append(
-            Record(
-                side=side,
-                line=row.line,
-                key=key_values,
-                amount=parsed_amount.value,
-                moment=parsed_date if parsed_date.ok else None,
-                values=values,
-                all_values=all_values,
-                repairs=repairs,
-                problems=problems,
-                account=account,
-            )
-        )
-    return Prepared(table, records, number_format, date_order, compare_columns=compare_columns)
-
-
-def _fingerprint(record: Record) -> Tuple[str, str, Tuple[Tuple[str, str], ...]]:
-    amount = canonical_decimal(record.amount)
-    day = ""
-    if record.moment is not None and record.moment.utc_day() is not None:
-        day = record.moment.utc_day().isoformat()
-    return (amount, day, tuple(sorted(record.values.items())))
-
-
-def _value_signature(record: Record) -> Tuple[str, ...]:
-    return tuple(sorted(value for value in record.all_values.values() if value))
-
-
 def _pair_cost(left: Record, right: Record, config: MatchConfig) -> Tuple[Decimal, ...]:
     amount_bad = Decimal(1)
     ratio = Decimal(0)
@@ -261,7 +128,6 @@ def _pair_cost(left: Record, right: Record, config: MatchConfig) -> Tuple[Decima
     day_delta = Decimal(abs(comparison.day_delta or 0))
     weighted = amount_bad * 2 + date_bad
     return (weighted, amount_bad, date_bad, ratio, day_delta)
-
 
 def _assign(
     left_rows: Sequence[Record],
@@ -384,7 +250,6 @@ def _assign(
         notes,
     )
 
-
 def _problem_message(problem: str) -> str:
     if problem == "missing_account":
         return "row has an empty account value"
@@ -396,7 +261,6 @@ def _problem_message(problem: str) -> str:
         return "date could not be read"
     return problem
 
-
 def _describe_record(record: Record) -> Dict[str, str]:
     detail = {"line": str(record.line)}
     if record.amount is not None:
@@ -404,7 +268,6 @@ def _describe_record(record: Record) -> Dict[str, str]:
     if record.moment is not None:
         detail["date"] = record.moment.describe()
     return detail
-
 
 def _duplicate_findings(
     key_text: str,
@@ -466,7 +329,6 @@ def _duplicate_findings(
         )
     return findings
 
-
 def _field_order_findings(
     key_text: str, side: str, rows: Sequence[Record], table_path: str
 ) -> List[Finding]:
@@ -493,57 +355,6 @@ def _field_order_findings(
                 )
             )
     return findings
-
-
-def prepare_directory(
-    path: str,
-    side: str,
-    config: MatchConfig,
-    decimal_separator: Optional[str] = None,
-    thousands_separator: Optional[str] = None,
-) -> Prepared:
-    """Read every file in a directory, one account per file.
-
-    The account id is the file name without its extension, so an account that
-    exists on one side only is visible as an account, not as a pile of rows.
-    """
-
-    root = Path(path)
-    if not root.is_dir():
-        raise InputError("%s: is not a directory" % path)
-    files = sorted(
-        child for child in root.iterdir() if child.is_file() and not child.name.startswith(".")
-    )
-    if not files:
-        raise InputError("%s: no files to read in this directory" % path)
-
-    parts: List[Prepared] = []
-    for file_path in files:
-        table = read_table(str(file_path))
-        part = prepare_table(
-            table,
-            side,
-            config,
-            decimal_separator=decimal_separator,
-            thousands_separator=thousands_separator,
-        )
-        account = file_path.stem
-        for record in part.records:
-            record.account = account
-        parts.append(part)
-
-    records = [record for part in parts for record in part.records]
-    first = parts[0]
-    return Prepared(
-        table=first.table,
-        records=records,
-        number_format=first.number_format,
-        date_order=first.date_order,
-        parts=parts,
-        source=str(root),
-        compare_columns=list(first.compare_columns),
-    )
-
 
 def _account_presence_findings(
     left: Prepared, right: Prepared
@@ -582,7 +393,6 @@ def _account_presence_findings(
             )
         )
     return findings, missing_in_b, missing_in_a
-
 
 def _balance_findings(
     left: Prepared, right: Prepared, config: MatchConfig, skip: Optional[set] = None
@@ -647,7 +457,6 @@ def _balance_findings(
                 )
             )
     return findings
-
 
 def match(left: Prepared, right: Prepared, config: MatchConfig) -> MatchResult:
     """Reconcile two prepared tables."""
@@ -812,7 +621,6 @@ def match(left: Prepared, right: Prepared, config: MatchConfig) -> MatchResult:
     result.stats = dict(stats)
     return result
 
-
 def _classify(
     left: Record,
     right: Record,
@@ -921,7 +729,6 @@ def _classify(
                 )
             )
     return findings
-
 
 def explain_key(
     left: Prepared, right: Prepared, config: MatchConfig, key_value: str
