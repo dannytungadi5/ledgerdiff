@@ -325,3 +325,93 @@ Notes: 1
 Summary: 1 row(s) matched, 0 difference(s), 1 note(s), exit code 0
 ```
 
+## `ambiguous_pairing`
+
+Two pairings explain the key equally well, so the report shows the alternative it did not take.
+
+```
+python3 -m ledgerdiff left.csv right.csv   # exit 1
+```
+
+```
+Differences: 3
+Notes: 1
+   1. ambiguous_pairing          key=K1  decision=d33495c5b
+Summary: 2 row(s) matched, 3 difference(s), 1 note(s), exit code 1
+```
+
+## `duplicate_field_order`
+
+Two rows on one side hold the same values assigned to different columns.
+
+```
+python3 -m ledgerdiff left.csv right.csv   # exit 1
+```
+
+```
+Differences: 1
+Notes: 1
+   1. duplicate_field_order      key=K1  decision=d33495c5b
+Summary: 1 row(s) matched, 1 difference(s), 1 note(s), exit code 1
+```
+
+## `naive_assumed_utc`
+
+One side carries no UTC offset and is read as UTC, so the two timestamps agree on the day.
+
+```
+python3 -m ledgerdiff left.csv right.csv   # exit 0
+```
+
+```
+Differences: 0
+Notes: 1
+   1. naive_assumed_utc          key=K1  decision=d33495c5b  (a line 2 b line 2)
+Summary: 1 row(s) matched, 0 difference(s), 1 note(s), exit code 0
+```
+
+## `balance_skipped`
+
+A row has no usable amount, so the account total is not compared and the run says why.
+
+```
+python3 -m ledgerdiff --account-column account left.csv right.csv   # exit 3
+```
+
+```
+Differences: 1
+Notes: 1
+   1. balance_skipped            key=AC-1  decision=de44b7740
+Summary: 1 row(s) matched, 1 difference(s), 1 note(s), exit code 3
+```
+
+## `column_missing_in_a`
+
+A column exists on one side only, and the comparison names the side that lacks it.
+
+```
+python3 -m ledgerdiff --compare-all left.csv right.csv   # exit 1
+```
+
+```
+Differences: 1
+   1. column_missing_in_a        key=note
+Notes: 0
+Summary: 1 row(s) matched, 1 difference(s), 0 note(s), exit code 1
+```
+
+## `column_missing_in_file`
+
+One file in a directory lacks a column the other files carry, and the file is named.
+
+```
+python3 -m ledgerdiff --compare-all left/ right/   # exit 1
+```
+
+```
+Differences: 1
+   1. column_missing_in_file     key=note
+Notes: 2
+Summary: 2 row(s) matched, 1 difference(s), 2 note(s), exit code 1
+```
+

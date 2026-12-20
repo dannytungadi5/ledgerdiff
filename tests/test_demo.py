@@ -25,12 +25,28 @@ class TheDemo(unittest.TestCase):
         page = (ROOT / "DEMO.md").read_text(encoding="utf-8")
         self.assertEqual(page.strip("\n"), self._build().strip("\n"))
 
+    def _blocks(self, page: str):
+        """The fenced output blocks of the demo, in the order they were run."""
+
+        import re
+
+        blocks = re.findall(r"```\n(.*?)```", page, re.S)
+        return [block for block in blocks if "ledgerdiff 0.1.0" in block]
+
     def test_it_shows_both_plans_and_the_reason_for_the_exit_code(self) -> None:
         page = self._build()
         self.assertEqual(page.count("# exit 1"), 2, "both runs exit 1 because the pair differs")
-        self.assertIn("mode: whole file", page)
-        self.assertIn("mode: account partition, one account at a time", page)
-        self.assertIn("account_missing_in_b", page)
+        blocks = self._blocks(page)
+        self.assertEqual(len(blocks), 2, "one output block per run")
+        self.assertIn("mode: whole file", blocks[0])
+        self.assertIn("mode: account partition, one account at a time", blocks[1])
+        # The account exists on the right and not on the left, so it is named by
+        # the code for that side, and the code has to be in the block that shows
+        # it rather than anywhere on the page.
+        self.assertIn("account_missing_in_a", blocks[1])
+        self.assertIn("AC-3", blocks[1])
+        self.assertNotIn("account_missing_in_a", blocks[0])
+        self.assertNotIn("account_missing_in_b", page)
 
 
 if __name__ == "__main__":

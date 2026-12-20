@@ -112,8 +112,9 @@ def build() -> str:
     parts.append(
         "The first run exits 1 because the two ledgers differ, which is the answer to the\n"
         "question rather than a failure of the command. The second run reads the same pair\n"
-        "one account at a time and reports `account_missing_in_b` for the account that has\n"
-        "no rows on the right, instead of leaving those rows to be counted one by one.\n"
+        "one account at a time and reports `account_missing_in_a` for `AC-3`, the account\n"
+        "that has rows on the right and none on the left, instead of leaving those rows to\n"
+        "be counted one by one.\n"
     )
     return "\n".join(parts)
 

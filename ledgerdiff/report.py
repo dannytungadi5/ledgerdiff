@@ -282,6 +282,8 @@ def render_text(
         # The mode is the plan the run was executed under: the same one the
         # memory guard estimated and the reader followed.
         lines.append("mode: %s" % mode)
+    if config.account_column:
+        lines.append("account column: %s" % _safe(config.account_column))
     lines.append(
         "key: %s, amount: %s, date: %s"
         % (
@@ -434,6 +436,7 @@ def render_json(
                 "inclusive": config.tolerance.inclusive,
             },
             "date_granularity": config.date_granularity,
+            "account_column": config.account_column or "",
             "mode": mode,
         },
         "files": {

@@ -19,18 +19,20 @@ unless stated, with the peak measured in a child process of its own:
     186-byte rows, 40 accounts  37.2 MB   646.9 MiB    491.3 MiB
     70-byte rows, 40 accounts, 300,000    20.9 MB  1,588.9 MiB  1,160.9 MiB
     16-byte rows, 200,000      3.2 MB     527.0 MiB           -
+    16-byte rows, 1/1/26 dates, 200,000  3.2 MB  634.8-635.1 MiB   -
     the example pair, 582 bytes               19.3 MiB
 
 Fitting those gives 2,575 bytes per row plus 3.48 times the bytes on the
 whole-file path, and 1,780 bytes per row plus 3.37 times the bytes on the
 partitioned path. The constants below carry a margin of 1.2 on both terms, so
 the estimate sits about a fifth above the peak of every shape measured, and no
-measured shape has an estimate below its own peak; on the densest shape measured
-here, 16 bytes of file per row, the estimate was 1.20 times the peak the run
-really used. A machine with a different allocator can sit closer than that: the
-estimate is a fit to measurements, not a bound, and the guard's risk is refusing a
-pair that might have fitted rather than accepting one and dying.
-``--ignore-memory-guard`` is how a user takes that decision back.
+measured shape has an estimate below its own peak. Two shapes of the same size do
+not cost the same, which is why the row term is a fit and not a bound: 200,000
+rows of 16 bytes with dates written as ``20260101`` peak at 527.0 MiB, and 200,000
+rows of 16 bytes with dates written as ``1/1/26`` peak at 634.8 to 635.1 MiB
+against an estimate of 634.1 MiB, 0.1 per cent below. The guard's risk on such a
+pair is a run that stops with exit 3, not one that reports a wrong answer. ``--ignore-memory-guard`` is how a user takes that decision
+back.
 
 ``LEDGERDIFF_AVAILABLE_BYTES`` states the memory this machine has when the
 platform cannot be asked, and lets the check itself be tested.

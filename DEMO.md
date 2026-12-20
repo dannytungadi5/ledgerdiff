@@ -97,6 +97,7 @@ python3 -m ledgerdiff --account-column account left.csv right.csv   # exit 1
 ledgerdiff 0.1.0
 comparing left.csv with right.csv
 mode: account partition, one account at a time
+account column: account
 key: id, amount: amount, date: date
 tolerance: absolute 0, boundary included
 date comparison: day granularity
@@ -158,6 +159,7 @@ Summary: 3 row(s) matched, 6 difference(s), 0 note(s), exit code 1
 
 The first run exits 1 because the two ledgers differ, which is the answer to the
 question rather than a failure of the command. The second run reads the same pair
-one account at a time and reports `account_missing_in_b` for the account that has
-no rows on the right, instead of leaving those rows to be counted one by one.
+one account at a time and reports `account_missing_in_a` for `AC-3`, the account
+that has rows on the right and none on the left, instead of leaving those rows to
+be counted one by one.
 
