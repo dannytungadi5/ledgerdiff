@@ -1,0 +1,30 @@
+name: verify
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  verify:
+    name: Python 3.10
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Exact arithmetic oracle
+        run: python -m unittest tests.test_precision -v
+
+      - name: Full suite
+        run: python -m unittest discover -s tests -t .
+
+      - name: Self verification
+        run: python verify.py
+
+      - name: Fuzz
+        run: python fuzz.py --cases 300
