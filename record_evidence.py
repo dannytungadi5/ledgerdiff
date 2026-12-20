@@ -27,6 +27,7 @@ import hashlib
 import json
 import platform
 import re
+import shutil
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -85,11 +86,40 @@ def tree_fingerprint() -> str:
 
 
 def provenance() -> dict:
+    """Where this tree came from, or an explicit statement that it is unknown.
+
+    A tree unpacked from a tarball has no commit and no status. Recording that as
+    a clean checkout with an empty commit would be a claim the recorder cannot
+    make, so the state is named instead, and `verify.py` reads it as a skip.
+    """
+
+    if shutil.which("git") is None:
+        return {
+            "commit": None,
+            "clean": None,
+            "changed_files": [],
+            "provenance": "unavailable: git is not installed",
+            "tree_fingerprint": tree_fingerprint(),
+            "ci_workflow": CI_WORKFLOW,
+        }
+    head = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=str(ROOT), capture_output=True, text=True
+    )
+    if head.returncode != 0:
+        return {
+            "commit": None,
+            "clean": None,
+            "changed_files": [],
+            "provenance": "unavailable: this checkout has no commit",
+            "tree_fingerprint": tree_fingerprint(),
+            "ci_workflow": CI_WORKFLOW,
+        }
     changed = [line[3:] for line in _git_lines("status", "--porcelain", "-uall")]
     return {
-        "commit": _git("rev-parse", "HEAD"),
+        "commit": head.stdout.strip(),
         "clean": not changed,
         "changed_files": changed,
+        "provenance": "recorded",
         "tree_fingerprint": tree_fingerprint(),
         "ci_workflow": CI_WORKFLOW,
     }

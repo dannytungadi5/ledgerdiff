@@ -67,9 +67,14 @@ def _long_pair(root: Path, rows: int):
 @unittest.skipUnless(_LINUX, LINUX_REASON)
 class TheEstimateCoversTheRealPeak(unittest.TestCase):
     def _check(self, left: Path, right: Path, partitioned: bool):
-        total_bytes, total_rows = budget.measure((str(left), str(right)))
+        total_bytes, total_rows, total_cells = budget.measure_with_cells(
+            (str(left), str(right))
+        )
         self.assertGreater(total_rows, 0)
-        estimate = budget.estimate_peak_bytes(total_bytes, total_rows, partitioned) / MIB
+        self.assertGreater(total_cells, 0, "the active model needs the cell count")
+        estimate = budget.estimate_peak_bytes(
+            total_bytes, total_rows, partitioned, total_cells=total_cells
+        ) / MIB
         extra = ["--ignore-memory-guard"]
         if partitioned:
             extra = ["--ignore-memory-guard", "--account-column", "account"]
@@ -95,6 +100,34 @@ class TheEstimateCoversTheRealPeak(unittest.TestCase):
     def test_long_rows(self):
         with tempfile.TemporaryDirectory() as tmp:
             left, right = _long_pair(Path(tmp), 60000)
+            self._check(left, right, partitioned=False)
+
+    def test_a_tall_narrow_pair(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            text = "id,amount,date,note\n" + "".join(
+                "K%06d,1,2026-01-01,%s\n" % (index, "y" * 300) for index in range(40000)
+            )
+            left = root / "tall_a.csv"
+            right = root / "tall_b.csv"
+            left.write_text(text, encoding="utf-8")
+            right.write_text(text, encoding="utf-8")
+            self._check(left, right, partitioned=False)
+
+    def test_a_very_wide_pair(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            columns = 400
+            header = ",".join(["id", "amount", "date"] + ["c%d" % i for i in range(3, columns)])
+            rows = 2000
+            body = "".join(
+                ",".join(["K%05d" % index, "1", "2026-01-01"] + ["1"] * (columns - 3)) + "\n"
+                for index in range(rows)
+            )
+            left = root / "wide_a.csv"
+            right = root / "wide_b.csv"
+            left.write_text(header + "\n" + body, encoding="utf-8")
+            right.write_text(header + "\n" + body, encoding="utf-8")
             self._check(left, right, partitioned=False)
 
     def test_short_rows_over_accounts(self):

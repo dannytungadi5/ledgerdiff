@@ -181,3 +181,37 @@ class TheCellsOfADirectory(unittest.TestCase):
             self.assertEqual(done.returncode, 3, done.stderr[-400:])
             self.assertIn("cell(s)", done.stderr)
             self.assertIn("bytes per cell", done.stderr)
+
+
+class TheRefusalExplainsItsArithmetic(unittest.TestCase):
+    """A refusal has to be recomputable from its own text."""
+
+    def test_every_term_the_total_was_built_from_is_named(self) -> None:
+        total_bytes, total_rows, total_cells = 582, 8, 32
+        available = 1 * MIB
+        message = budget.check(
+            total_bytes, total_rows, False, available, total_cells=total_cells
+        )
+        self.assertIsNotNone(message)
+        rows_term = budget.WHOLE_FILE_BYTES_PER_ROW * total_rows
+        bytes_term = int(budget.WHOLE_FILE_PER_BYTE * total_bytes)
+        cells_term = budget.WHOLE_FILE_CELL_BYTES * total_cells
+        estimate = budget.estimate_peak_bytes(
+            total_bytes, total_rows, False, total_cells=total_cells
+        )
+        self.assertEqual(
+            estimate, budget.FLOOR_BYTES + rows_term + bytes_term + cells_term
+        )
+        for piece in (
+            budget._size(budget.FLOOR_BYTES),
+            budget._size(rows_term),
+            budget._size(bytes_term),
+            budget._size(cells_term),
+            budget._size(estimate),
+            budget._size(available),
+            "%d bytes per row" % budget.WHOLE_FILE_BYTES_PER_ROW,
+            "%.2f times the bytes" % budget.WHOLE_FILE_PER_BYTE,
+            "%d bytes per cell" % budget.WHOLE_FILE_CELL_BYTES,
+        ):
+            self.assertIn(piece, message)
+        self.assertIn("582 B", message)

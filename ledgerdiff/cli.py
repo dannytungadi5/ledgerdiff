@@ -568,21 +568,18 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             raise UsageError(
                 "in directory mode each file is one account; --account-column is for single files"
             )
-        if left_is_dir:
-            total_bytes, total_rows = budget.directory_files(
-                (args.left, args.right), args.max_bytes
-            )
-        else:
-            total_bytes, total_rows = budget.measure(
-                (args.left, args.right), args.max_bytes
-            )
+        # One pass per file for the bytes, the rows and the cells: the guard
+        # measures what the reader will read, with one filter for both modes.
+        total_bytes, total_rows, total_cells = budget.measure_with_cells(
+            (args.left, args.right), args.max_bytes
+        )
         refusal = budget.check(
             total_bytes,
             total_rows,
             will_partition,
             budget.available_bytes(),
             allow=args.ignore_memory_guard,
-            total_cells=budget.count_cells((args.left, args.right), args.max_bytes),
+            total_cells=total_cells,
         )
         if refusal is not None:
             raise InputError(refusal)
