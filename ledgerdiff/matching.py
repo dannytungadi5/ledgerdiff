@@ -14,7 +14,10 @@ import itertools
 from collections import Counter
 from dataclasses import dataclass, field
 from decimal import Decimal
+from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
+
+from .csvio import read_table
 
 from .dates import DateOrder, ParsedDate, compare_dates, infer_date_order, parse_date
 from .model import InputError, Repair, Table, canonical_decimal, format_decimal
@@ -99,6 +102,8 @@ class Prepared:
     records: List[Record]
     number_format: NumberFormat
     date_order: DateOrder
+    parts: List["Prepared"] = field(default_factory=list)
+    source: Optional[str] = None
 
 
 @dataclass
@@ -478,13 +483,105 @@ def _field_order_findings(
     return findings
 
 
-def _balance_findings(left: Prepared, right: Prepared, config: MatchConfig) -> List[Finding]:
+def prepare_directory(
+    path: str,
+    side: str,
+    config: MatchConfig,
+    decimal_separator: Optional[str] = None,
+    thousands_separator: Optional[str] = None,
+) -> Prepared:
+    """Read every file in a directory, one account per file.
+
+    The account id is the file name without its extension, so an account that
+    exists on one side only is visible as an account, not as a pile of rows.
+    """
+
+    root = Path(path)
+    if not root.is_dir():
+        raise InputError("%s: is not a directory" % path)
+    files = sorted(
+        child for child in root.iterdir() if child.is_file() and not child.name.startswith(".")
+    )
+    if not files:
+        raise InputError("%s: no files to read in this directory" % path)
+
+    parts: List[Prepared] = []
+    for file_path in files:
+        table = read_table(str(file_path))
+        part = prepare_table(
+            table,
+            side,
+            config,
+            decimal_separator=decimal_separator,
+            thousands_separator=thousands_separator,
+        )
+        account = file_path.stem
+        for record in part.records:
+            record.account = account
+        parts.append(part)
+
+    records = [record for part in parts for record in part.records]
+    first = parts[0]
+    return Prepared(
+        table=first.table,
+        records=records,
+        number_format=first.number_format,
+        date_order=first.date_order,
+        parts=parts,
+        source=str(root),
+    )
+
+
+def _account_presence_findings(
+    left: Prepared, right: Prepared
+) -> Tuple[List[Finding], set, set]:
+    """Accounts that exist on one side only are reported as accounts."""
+
+    accounts_left = {record.account for record in left.records if record.account is not None}
+    accounts_right = {record.account for record in right.records if record.account is not None}
+    missing_in_b = accounts_left - accounts_right
+    missing_in_a = accounts_right - accounts_left
+    findings: List[Finding] = []
+    for account in sorted(missing_in_b):
+        rows = [record for record in left.records if record.account == account]
+        total = sum((record.amount for record in rows if record.amount is not None), Decimal(0))
+        findings.append(
+            Finding(
+                code="account_missing_in_b",
+                severity="difference",
+                key=account,
+                message="account has %d row(s) in a and no file in b; its rows are not listed one by one"
+                % len(rows),
+                detail={"account": account, "rows_a": str(len(rows)), "sum_a": format_decimal(total)},
+            )
+        )
+    for account in sorted(missing_in_a):
+        rows = [record for record in right.records if record.account == account]
+        total = sum((record.amount for record in rows if record.amount is not None), Decimal(0))
+        findings.append(
+            Finding(
+                code="account_missing_in_a",
+                severity="difference",
+                key=account,
+                message="account has %d row(s) in b and no file in a; its rows are not listed one by one"
+                % len(rows),
+                detail={"account": account, "rows_b": str(len(rows)), "sum_b": format_decimal(total)},
+            )
+        )
+    return findings, missing_in_b, missing_in_a
+
+
+def _balance_findings(
+    left: Prepared, right: Prepared, config: MatchConfig, skip: Optional[set] = None
+) -> List[Finding]:
     """Per account totals, as a second signal next to row matching."""
 
     accounts = {record.account for record in left.records if record.account is not None}
     accounts |= {record.account for record in right.records if record.account is not None}
     findings: List[Finding] = []
     for account in sorted(accounts):
+        if skip and account in skip:
+            continue
         left_rows = [record for record in left.records if record.account == account]
         right_rows = [record for record in right.records if record.account == account]
         sum_a = sum((record.amount for record in left_rows if record.amount is not None), Decimal(0))
@@ -547,6 +644,12 @@ def match(left: Prepared, right: Prepared, config: MatchConfig) -> MatchResult:
     clean_left = [record for record in left.records if not record.problems]
     clean_right = [record for record in right.records if not record.problems]
 
+    presence, missing_in_b, missing_in_a = _account_presence_findings(left, right)
+    for finding in presence:
+        result.findings.append(finding)
+        stats[finding.code] += 1
+    missing = missing_in_b | missing_in_a
+
     groups_left: Dict[Tuple[str, ...], List[Record]] = {}
     groups_right: Dict[Tuple[str, ...], List[Record]] = {}
     for record in clean_left:
@@ -564,6 +667,8 @@ def match(left: Prepared, right: Prepared, config: MatchConfig) -> MatchResult:
         right_rows = groups_right.get(key, [])
         key_text = "|".join(key[1])
         account = key[0]
+        if account in missing:
+            continue
 
         buckets_left: Dict[object, List[Record]] = {}
         buckets_right: Dict[object, List[Record]] = {}
@@ -648,7 +753,7 @@ def match(left: Prepared, right: Prepared, config: MatchConfig) -> MatchResult:
                     key=key_text,
                     message="present only in %s" % left.table.path,
                     line_a=record.line,
-                    detail=_describe_record(record),
+                    detail={**_describe_record(record), "account": record.account or ""},
                 )
             )
             stats["only_in_a"] += 1
@@ -660,13 +765,13 @@ def match(left: Prepared, right: Prepared, config: MatchConfig) -> MatchResult:
                     key=key_text,
                     message="present only in %s" % right.table.path,
                     line_b=record.line,
-                    detail=_describe_record(record),
+                    detail={**_describe_record(record), "account": record.account or ""},
                 )
             )
             stats["only_in_b"] += 1
 
     if config.balance_check:
-        for finding in _balance_findings(left, right, config):
+        for finding in _balance_findings(left, right, config, skip=missing):
             result.findings.append(finding)
             stats[finding.code] += 1
 
@@ -678,6 +783,7 @@ def _classify(
     left: Record, right: Record, key_text: str, config: MatchConfig
 ) -> List[Finding]:
     findings: List[Finding] = []
+    account = left.account or right.account
 
     if left.amount is None or right.amount is None:
         findings.append(
@@ -699,6 +805,8 @@ def _classify(
             "delta": format_decimal(delta),
             "tolerance": format_decimal(limit),
         }
+        if account:
+            detail["account"] = account
         if within:
             if delta != 0:
                 findings.append(
@@ -732,6 +840,8 @@ def _classify(
         "date_a": left.moment.describe() if left.moment else "",
         "date_b": right.moment.describe() if right.moment else "",
     }
+    if account:
+        date_detail["account"] = account
     if not comparison.equal:
         findings.append(
             Finding(

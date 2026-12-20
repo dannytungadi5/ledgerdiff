@@ -5,11 +5,12 @@ from __future__ import annotations
 import argparse
 import sys
 from decimal import Decimal, InvalidOperation
+from pathlib import Path
 from typing import List, Optional, Sequence
 
 from . import __version__
 from .csvio import read_table
-from .matching import MatchConfig, Tolerance, match, prepare_table
+from .matching import MatchConfig, Tolerance, match, prepare_directory, prepare_table
 from .model import InputError, UsageError
 from .report import render_json, render_text
 
@@ -214,22 +215,48 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     try:
         config = _config_from_args(args)
         delimiter = _delimiter_option(args.delimiter)
-        left_table = read_table(args.left, delimiter=delimiter, encoding=args.encoding)
-        right_table = read_table(args.right, delimiter=delimiter, encoding=args.encoding)
-        left = prepare_table(
-            left_table,
-            "a",
-            config,
-            decimal_separator=args.decimal_separator,
-            thousands_separator=args.thousands_separator,
-        )
-        right = prepare_table(
-            right_table,
-            "b",
-            config,
-            decimal_separator=args.decimal_separator,
-            thousands_separator=args.thousands_separator,
-        )
+        left_path = Path(args.left)
+        right_path = Path(args.right)
+        left_is_dir = left_path.is_dir()
+        right_is_dir = right_path.is_dir()
+        if left_is_dir != right_is_dir:
+            raise UsageError(
+                "compare two files or two directories, not one of each"
+            )
+        if left_is_dir and args.account_column:
+            raise UsageError(
+                "in directory mode each file is one account; --account-column is for single files"
+            )
+        if left_is_dir:
+            left = prepare_directory(
+                args.left,
+                "a",
+                config,
+                decimal_separator=args.decimal_separator,
+                thousands_separator=args.thousands_separator,
+            )
+            right = prepare_directory(
+                args.right,
+                "b",
+                config,
+                decimal_separator=args.decimal_separator,
+                thousands_separator=args.thousands_separator,
+            )
+        else:
+            left = prepare_table(
+                read_table(args.left, delimiter=delimiter, encoding=args.encoding),
+                "a",
+                config,
+                decimal_separator=args.decimal_separator,
+                thousands_separator=args.thousands_separator,
+            )
+            right = prepare_table(
+                read_table(args.right, delimiter=delimiter, encoding=args.encoding),
+                "b",
+                config,
+                decimal_separator=args.decimal_separator,
+                thousands_separator=args.thousands_separator,
+            )
         result = match(left, right, config)
         if args.format == "json":
             sys.stdout.write(render_json(result, config, left, right) + "\n")

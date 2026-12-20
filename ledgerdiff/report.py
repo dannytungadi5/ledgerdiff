@@ -17,6 +17,23 @@ def _repair_summary(prepared: Prepared) -> str:
 
 
 def _file_lines(prepared: Prepared, label: str) -> List[str]:
+    if prepared.parts:
+        lines = [
+            "  %s: %s, %d account file(s)"
+            % (label, prepared.source or prepared.table.path, len(prepared.parts))
+        ]
+        for part in prepared.parts[:10]:
+            name = part.table.path.rsplit("/", 1)[-1]
+            counts = part.table.repair_counts()
+            line = "    %-28s rows: %d" % (name, len(part.table.rows))
+            if counts:
+                line += "  repairs: " + ", ".join(
+                    "%s x%d" % (code, count) for code, count in sorted(counts.items())
+                )
+            lines.append(line)
+        if len(prepared.parts) > 10:
+            lines.append("    ... %d more file(s)" % (len(prepared.parts) - 10))
+        return lines
     table = prepared.table
     lines = [
         "  %s: %s" % (label, table.path),
