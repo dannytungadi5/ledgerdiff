@@ -1,6 +1,6 @@
 # Results
 
-Everything below was produced on 2026-12-20 between 07:47 and 07:48 UTC from a fresh clone of this repository, in a newly created virtual environment, with no packages installed beyond the two that a new virtual environment already contains.
+Everything below was produced on 2026-12-20 between 07:56 and 07:57 UTC from a fresh clone of this repository, in a newly created virtual environment, with no packages installed beyond the two that a new virtual environment already contains.
 
 ```
 git clone https://github.com/dannytungadi5/ledgerdiff
@@ -10,7 +10,7 @@ python3 -m venv .venv
 
 | Item | Value |
 | ---- | ----- |
-| Date of run | 2026-12-20, 07:47 to 07:48 UTC |
+| Date of run | 2026-12-20, 07:56 to 07:57 UTC |
 | Python | 3.10.12 |
 | Platform | Linux-7.3.4-x86_64-with-glibc2.35 |
 | Packages installed for the run | none (pip and setuptools only, as a new virtual environment has) |
@@ -28,7 +28,7 @@ Output, last lines:
 
 ```
 ----------------------------------------------------------------------
-Ran 197 tests in 13.150s
+Ran 197 tests in 22.130s
 
 OK
 ```
@@ -39,7 +39,7 @@ OK
 - failed: 0
 - errors: 0
 - skipped: 0
-- duration: 13.150 s
+- duration: 22.130 s
 
 One test in the suite checks that the tool works from a clean checkout: it clones the repository into a temporary directory with `git clone`, creates a virtual environment there, and runs the discovery command above inside it, so the claim is checked the same way this page was produced. Inside that nested run an environment marker stops the test from cloning again; the counts above are the top level run.
 
@@ -54,7 +54,7 @@ python3 verify.py
 Output:
 
 ```
-LedgerDiff self verification 2026-12-20T07:48:21+00:00
+LedgerDiff self verification 2026-12-20T07:56:57+00:00
 
 [pass] test suite               197 tests ran, 197 passed, 0 failed, 0 skipped
 [pass] example reconciliation   4 differences, exit code 1, reasons amount_outside_tolerance, duplicate_count_mismatch, only_in_a, only_in_b
@@ -112,7 +112,7 @@ Output, last lines:
 crashes: 0
 timeouts: 0
 exit codes: 0 x6, 1 x45, 3 x249
-seconds: 16.557
+seconds: 15.544
 ```
 
 300 mutations of the seven corpus files, no crash, and every case ended in a documented exit code. The run is seeded, so seed 11 reproduces the same cases.
@@ -121,4 +121,4 @@ seconds: 16.557
 
 - They do not say the tool is fast on every input. 20000 rows of a regular shape is not the worst case.
 - They do not say the suite is complete. The README lists the cases that are not handled.
-- The 2.270 s figure is one run on one machine, not an average.
+- The 2.076 s figure is one run on one machine, not an average.
