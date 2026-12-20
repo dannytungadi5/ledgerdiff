@@ -460,8 +460,16 @@ def _double_post_findings(
     return findings
 
 
-def match(left: Prepared, right: Prepared, config: MatchConfig) -> MatchResult:
-    """Reconcile two prepared tables."""
+def match(
+    left: Prepared, right: Prepared, config: MatchConfig, presence: bool = True
+) -> MatchResult:
+    """Reconcile two prepared tables.
+
+    ``presence`` controls the account presence findings. A partition runs the
+    match one account at a time, where every account looks missing from the
+    other side, so those findings are decided once over the whole account set
+    instead of per part.
+    """
 
     result = MatchResult()
     stats: Counter = Counter()
@@ -501,10 +509,13 @@ def match(left: Prepared, right: Prepared, config: MatchConfig) -> MatchResult:
         stats[finding.code] += 1
 
     has_accounts = bool(config.account_column)
-    presence, missing_in_b, missing_in_a = _account_presence_findings(
-        left, right, include_missing=has_accounts
-    )
-    for finding in presence:
+    if presence:
+        presence_findings, missing_in_b, missing_in_a = _account_presence_findings(
+            left, right, include_missing=has_accounts
+        )
+    else:
+        presence_findings, missing_in_b, missing_in_a = [], set(), set()
+    for finding in presence_findings:
         result.findings.append(finding)
         stats[finding.code] += 1
     missing = missing_in_b | missing_in_a
@@ -752,10 +763,16 @@ def _link_decisions(result: MatchResult) -> None:
             finding.decision_id = stamped[0] if len(stamped) == 1 else ""
             continue
         chosen: List[KeyDecision] = []
+        seen: set = set()
 
         def take(decision: KeyDecision) -> None:
-            if decision not in chosen:
-                chosen.append(decision)
+            # Identity, not equality: comparing decisions compares their whole
+            # pair lists, which turns a large account into a quadratic scan.
+            key = id(decision)
+            if key in seen:
+                return
+            seen.add(key)
+            chosen.append(decision)
 
         for side, line in (
             ("a", finding.line_a),
