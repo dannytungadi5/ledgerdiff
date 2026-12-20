@@ -67,6 +67,8 @@ class MatchConfig:
     tolerance: Tolerance = field(default_factory=Tolerance)
     date_granularity: str = "day"
     max_group_size: int = MAX_ENUMERATED_GROUP
+    account_column: Optional[str] = None
+    balance_check: bool = True
 
 
 @dataclass
@@ -82,6 +84,7 @@ class Record:
     all_values: Dict[str, str] = field(default_factory=dict)
     repairs: List[Repair] = field(default_factory=list)
     problems: List[str] = field(default_factory=list)
+    account: Optional[str] = None
 
     @property
     def key_text(self) -> str:
@@ -158,6 +161,9 @@ def prepare_table(
     date_index = _require_column(table, config.date_column, "date")
     compare_columns = list(config.compare_columns)
 
+    account_index = None
+    if config.account_column:
+        account_index = _require_column(table, config.account_column, "account")
     number_format = infer_number_format(row.values[amount_index] for row in table.rows)
     if decimal_separator is not None:
         number_format.decimal_separator = decimal_separator
@@ -183,6 +189,13 @@ def prepare_table(
         if not parsed_date.ok:
             problems.append("unparseable_date")
 
+        account = None
+        if account_index is not None:
+            account = _clean_key(row.values[account_index])
+            if account == "":
+                account = "unknown"
+                problems.append("missing_account")
+
         values = {name: _clean_value(table.value_at(row, name)) for name in compare_columns}
         all_values = {
             column: _clean_value(row.values[position])
@@ -200,6 +213,7 @@ def prepare_table(
                 all_values=all_values,
                 repairs=repairs,
                 problems=problems,
+                account=account,
             )
         )
     return Prepared(table, records, number_format, date_order)
@@ -355,6 +369,8 @@ def _assign(
 
 
 def _problem_message(problem: str) -> str:
+    if problem == "missing_account":
+        return "row has an empty account value"
     if problem == "missing_key":
         return "row has an empty key value"
     if problem == "unparseable_amount":
@@ -462,6 +478,50 @@ def _field_order_findings(
     return findings
 
 
+def _balance_findings(left: Prepared, right: Prepared, config: MatchConfig) -> List[Finding]:
+    """Per account totals, as a second signal next to row matching."""
+
+    accounts = {record.account for record in left.records if record.account is not None}
+    accounts |= {record.account for record in right.records if record.account is not None}
+    findings: List[Finding] = []
+    for account in sorted(accounts):
+        left_rows = [record for record in left.records if record.account == account]
+        right_rows = [record for record in right.records if record.account == account]
+        sum_a = sum((record.amount for record in left_rows if record.amount is not None), Decimal(0))
+        sum_b = sum((record.amount for record in right_rows if record.amount is not None), Decimal(0))
+        within, delta, limit = config.tolerance.within(sum_a, sum_b)
+        detail = {
+            "account": account,
+            "sum_a": format_decimal(sum_a),
+            "sum_b": format_decimal(sum_b),
+            "delta": format_decimal(delta),
+            "rows_a": str(len(left_rows)),
+            "rows_b": str(len(right_rows)),
+        }
+        if within:
+            findings.append(
+                Finding(
+                    code="balance_ok",
+                    severity="note",
+                    key=account,
+                    message="account totals agree within %s" % format_decimal(limit),
+                    detail=detail,
+                )
+            )
+        else:
+            findings.append(
+                Finding(
+                    code="balance_mismatch",
+                    severity="difference",
+                    key=account,
+                    message="account totals differ by %s, outside the %s tolerance"
+                    % (format_decimal(delta), format_decimal(limit)),
+                    detail=detail,
+                )
+            )
+    return findings
+
+
 def match(left: Prepared, right: Prepared, config: MatchConfig) -> MatchResult:
     """Reconcile two prepared tables."""
 
@@ -490,9 +550,9 @@ def match(left: Prepared, right: Prepared, config: MatchConfig) -> MatchResult:
     groups_left: Dict[Tuple[str, ...], List[Record]] = {}
     groups_right: Dict[Tuple[str, ...], List[Record]] = {}
     for record in clean_left:
-        groups_left.setdefault(record.key, []).append(record)
+        groups_left.setdefault((record.account, record.key), []).append(record)
     for record in clean_right:
-        groups_right.setdefault(record.key, []).append(record)
+        groups_right.setdefault((record.account, record.key), []).append(record)
 
     all_keys = list(groups_left.keys())
     for key in groups_right:
@@ -502,7 +562,8 @@ def match(left: Prepared, right: Prepared, config: MatchConfig) -> MatchResult:
     for key in all_keys:
         left_rows = groups_left.get(key, [])
         right_rows = groups_right.get(key, [])
-        key_text = "|".join(key)
+        key_text = "|".join(key[1])
+        account = key[0]
 
         buckets_left: Dict[object, List[Record]] = {}
         buckets_right: Dict[object, List[Record]] = {}
@@ -603,6 +664,11 @@ def match(left: Prepared, right: Prepared, config: MatchConfig) -> MatchResult:
                 )
             )
             stats["only_in_b"] += 1
+
+    if config.balance_check:
+        for finding in _balance_findings(left, right, config):
+            result.findings.append(finding)
+            stats[finding.code] += 1
 
     result.stats = dict(stats)
     return result

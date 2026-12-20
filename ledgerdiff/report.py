@@ -46,6 +46,11 @@ def _detail_text(finding: Finding) -> str:
     if not finding.detail:
         return ""
     preferred = [
+        "account",
+        "sum_a",
+        "sum_b",
+        "rows_a",
+        "rows_b",
         "amount_a",
         "amount_b",
         "amount",

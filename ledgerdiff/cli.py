@@ -74,6 +74,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="date column (default: date)",
     )
     parser.add_argument(
+        "--account-column",
+        default=None,
+        help="compare per account: rows are only matched inside the same account value",
+    )
+    parser.add_argument(
+        "--no-balance-check",
+        action="store_true",
+        help="skip the per account totals check",
+    )
+    parser.add_argument(
         "--compare",
         default="",
         help="extra columns compared verbatim, separated by commas",
@@ -192,6 +202,8 @@ def _config_from_args(args: argparse.Namespace) -> MatchConfig:
         compare_columns=tuple(compare_columns),
         tolerance=tolerance,
         date_granularity=args.date_granularity,
+        account_column=args.account_column,
+        balance_check=not args.no_balance_check,
     )
 
 
