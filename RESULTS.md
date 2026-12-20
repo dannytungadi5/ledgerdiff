@@ -5,7 +5,7 @@ Everything below was produced on 2026-12-20 at 07:00 UTC from a fresh clone of t
 ```
 git clone https://github.com/dannytungadi5/ledgerdiff
 cd ledgerdiff
-python3 -m venv /tmp/venv
+python3 -m venv .venv
 ```
 
 | Item | Value |

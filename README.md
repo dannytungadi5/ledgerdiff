@@ -44,7 +44,7 @@ It runs the suite, reconciles the example ledgers, throws a hostile input at the
 | --------- | --------------------------- | ------------------- | ---------------------- |
 | Functionality (30) | Two ledgers are reconciled on a configurable key, and every mismatch carries a reason code in text or JSON output | `ledgerdiff/matching.py`, `ledgerdiff/report.py` | `python3 -m unittest tests.test_matching tests.test_cli` |
 | Discipline Mastery (30) | Every edge case named in this README has a named test, three hostile input attacks are covered, and the cases that are not handled are listed | `tests/test_csv_reader.py`, `tests/test_numbers.py`, `tests/test_dates.py`, `tests/test_hostile.py` | `python3 -m unittest discover -s tests -t .` |
-| Code Quality (20) | Standard library only, one module per concern, no mutable global state, deterministic output, documented exit codes | `ledgerdiff/`, `verify.py` | `python3 verify.py` |
+| Code Quality (20) | Standard library only, one module per concern, no shared state between runs, deterministic output, documented exit codes | `ledgerdiff/`, `verify.py` | `python3 verify.py` |
 | Innovation (20) | The report states why a row does not reconcile: which field moved, by how much, and whether a timezone shift or a duplicate pairing explains it | `ledgerdiff/matching.py`, `examples/ledger_a.csv`, `examples/ledger_b.csv` | `python3 -m ledgerdiff examples/ledger_a.csv examples/ledger_b.csv` |
 
 ## Verification and benchmark results
@@ -68,7 +68,7 @@ Each of these either has a flag or appears in the report as a repair.
 - **Fuzzy keys.** Keys are compared after trimming and collapsing whitespace. There is no other normalisation.
 - **Streaming.** Both files are read into memory. Files of hundreds of megabytes are out of scope.
 - **Non CSV input.** Delimited text only.
-- **Timezone names.** `UTC`, `GMT` and numeric offsets are understood. A named zone such as `Asia/Jakarta` makes the date unparseable and the row is reported.
+- **Timezone names.** `UTC`, `GMT` and numeric offsets are understood. A named zone, meaning a region name instead of an offset, makes the date unparseable and the row is reported.
 - **Numeric dates with no evidence.** If every numeric date in a file has both parts at 12 or below, the file cannot say whether it is day first or month first. LedgerDiff assumes day first and flags every such cell with `ambiguous_date_order`. `--date-order mdy` changes the assumption.
 - **Ambiguous thousands separators.** A value like `1.234` is a decimal point in one convention and a thousands separator in another. The file convention decides; when the file gives no evidence the value is read as a decimal point and flagged `ambiguous_separator`. `--decimal-separator` and `--thousands-separator` force a convention.
 - **Large duplicate groups.** More than 7 rows for the same key on either side switches to greedy pairing and is flagged `large_group_greedy`.
