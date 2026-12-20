@@ -534,10 +534,12 @@ over 40 accounts at 44.2, and 200 rows of 300,000 characters over 40 accounts at
 bytes a row with a cell term those shapes could not show, each scaled by 1.2:
 2,200 / 1.2 / 105 whole-file and 515 / 0.2 / 120 partitioned, the partitioned cell
 term charged on the largest account's cells; entry 54 measures the shapes that
-forced it. The partitioned byte term is kept at 0.2
+forced it. The partitioned byte term was kept at 0.2
 rather than the fitted zero because a pair of a few very long rows is the one
-shape where the partition's streaming could stop being true, and on that shape
-it estimates 1.73 times its peak rather than falling under it.
+shape where the partition's streaming could stop being true, and at forty
+accounts it estimates 1.73 times its peak rather than falling under it. Entry 55
+measures that shape at one account, where 0.2 of the whole file was 2.43 times
+under the peak, and charges the term on the largest part instead.
 
 The band after the refit is 1.15 to 1.21 times the peak whole-file and 1.01 to
 1.28 partitioned across those shapes. The very wide shapes barely moved, because
@@ -681,6 +683,22 @@ four numbers the estimate is made of, `estimate_peak_bytes` and `check` both rea
 them from there, and the message names the cell count the estimate charged and
 says it is the largest account's. `::TheRefusalAddsUpToItsOwnTotal` asserts the
 terms sum to the estimate and that the message carries the charged count.
+
+**The byte term follows the part as well.** The partitioned byte term was 0.2 of
+the whole file whatever the account count, on the argument that the path streams
+one account at a time. Measured, that argument holds at forty accounts and not at
+one: 200 rows a side of 300,000 characters in one account, guard ignored, peaked
+at 134.5 MiB against an estimate of 55.3, 2.43 times under, while the same shape
+over two accounts was 1.39 under and the whole-file path held at 1.12. The term
+is charged on the largest part's bytes now, at the same 1.2 the whole-file path
+uses, because a part of a few very long rows is nearly the whole file and costs
+what the whole file costs. `budget.largest_account_part` returns the cells and
+the bytes of the heaviest account in one pass, picked by what that part costs
+rather than by its cells alone, and the command line passes both.
+`tests_heavy/test_spool_peak.py::ThePartitionedByteTermSeesTheLargestPart`
+measures one and two accounts of that shape and holds the estimate to the same
+band: 169.8 MiB against a peak of 134.7 at one account, and the two-account run
+inside it.
 
 **A run with no scratch file is estimated for the path it will take.** The
 fallback that holds the report in memory when the scratch file cannot be opened

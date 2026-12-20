@@ -580,15 +580,17 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         )
         # The partitioned path holds one account's part, so its cell term is
         # charged on the largest part rather than on the whole file.
-        largest_cells = (
-            budget.largest_account_cells(
+        # The partitioned path holds one account's part, so its cell and byte
+        # terms are charged on the largest part rather than on the whole file.
+        largest_cells, largest_bytes = (
+            budget.largest_account_part(
                 (args.left, args.right),
                 config.account_column,
                 delimiter=delimiter,
                 encoding=args.encoding,
             )
             if will_partition
-            else None
+            else (None, None)
         )
         refusal = budget.check(
             total_bytes,
@@ -598,6 +600,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             allow=args.ignore_memory_guard,
             total_cells=total_cells,
             largest_cells=largest_cells,
+            largest_bytes=largest_bytes,
         )
         if refusal is not None:
             raise InputError(refusal)
@@ -623,6 +626,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 allow=args.ignore_memory_guard,
                 total_cells=total_cells,
                 largest_cells=largest_cells,
+                largest_bytes=largest_bytes,
             )
             if refusal is not None:
                 raise InputError(refusal)
@@ -691,6 +695,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         allow=args.ignore_memory_guard,
                         total_cells=total_cells,
                         largest_cells=None,
+                        largest_bytes=None,
                     )
                     if refusal is not None:
                         raise InputError(refusal)

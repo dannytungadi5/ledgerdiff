@@ -153,3 +153,65 @@ class ThePartitionedEstimateSeesTheLargestAccount(unittest.TestCase):
 
     def test_a_very_wide_pair_in_one_account(self) -> None:
         self._check(5000, 500, 1)
+
+
+class ThePartitionedByteTermSeesTheLargestPart(unittest.TestCase):
+    """A part of a few very long rows is nearly the whole file, and is charged for it.
+
+    The byte term was 0.2 of the whole file whatever the account count, so a
+    pair of 200 rows of 300,000 characters in one account estimated 55.3 MiB
+    against a peak of 134.5: the streaming argument held for forty accounts and
+    not for one. The term is charged on the largest part's bytes now, at the
+    same 1.2 the whole-file path uses.
+    """
+
+    def _check(self, accounts: int) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            note = "x" * 300000
+            header = "id,account,amount,date,note"
+            body = "".join(
+                "K%05d,AC-%d,1,2026-01-01,%s\n" % (index, index % accounts, note)
+                for index in range(200)
+            )
+            paths = []
+            for name in ("a.csv", "b.csv"):
+                path = root / name
+                path.write_text(header + "\n" + body, encoding="utf-8")
+                paths.append(str(path))
+            from ledgerdiff import budget
+
+            total_bytes, total_rows, total_cells = budget.measure_with_cells(
+                tuple(paths)
+            )
+            cells, part_bytes = budget.largest_account_part(tuple(paths), "account")
+            estimate = budget.estimate_peak_bytes(
+                total_bytes,
+                total_rows,
+                True,
+                total_cells,
+                largest_cells=cells,
+                largest_bytes=part_bytes,
+            ) / (1024 * 1024)
+            completed, peak = peak_run(
+                ["--ignore-memory-guard", "--account-column", "account", *paths]
+            )
+            self.assertEqual(completed.returncode, 0, completed.stderr[-400:])
+            self.assertGreaterEqual(
+                estimate,
+                peak,
+                "%d accounts: estimated %.1f, needed %.1f"
+                % (accounts, estimate, peak),
+            )
+            self.assertLess(
+                estimate,
+                2.0 * peak,
+                "%d accounts: estimated %.1f against %.1f"
+                % (accounts, estimate, peak),
+            )
+
+    def test_one_account_of_long_rows(self) -> None:
+        self._check(1)
+
+    def test_two_accounts_of_long_rows(self) -> None:
+        self._check(2)

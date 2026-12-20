@@ -105,12 +105,14 @@ from .model import InputError, normalize_header
 # by roughly half: the figures below are the least squares fit to seven measured
 # shapes, scaled by 1.2. Whole file: 1,830 bytes a row, 1.0 times the bytes and
 # 87 bytes a cell, giving 2,200 / 1.2 / 105. Partitioned: 428 bytes a row and
-# 100 bytes a cell, giving 515 and 120; its byte term is 0.2 of the file rather
-# than 1.0 because the bytes are streamed per account, and it is kept at all
-# only because a pair of a few very long rows is the shape where that could stop
-# being true.
+# 100 bytes a cell, giving 515 and 120. Its byte term is 1.2 times the largest
+# account's bytes rather than the whole file's: the fit could not see one on
+# forty-account shapes, where a part is small, but a part of a few very long rows
+# is nearly the whole file and costs what the whole file costs. Measured at one
+# account, 200 rows of 300,000 characters a side estimated 55.3 MiB against a
+# peak of 134.5 when that term was 0.2 of the whole file, 2.43 times under.
 PARTITIONED_BYTES_PER_ROW = 515
-PARTITIONED_PER_BYTE = 0.2
+PARTITIONED_PER_BYTE = 1.2
 WHOLE_FILE_BYTES_PER_ROW = 2200
 WHOLE_FILE_PER_BYTE = 1.2
 # A wide ledger costs memory per cell that neither of the two terms above sees:
@@ -120,8 +122,8 @@ WHOLE_FILE_PER_BYTE = 1.2
 # squares fit leaves 87 bytes a cell whole-file and 100 partitioned, and
 # multiplied by the same 1.2 as the other terms that is 105 and 120.
 #
-# The partitioned term is charged on the cells of the largest single account,
-# not on the whole file. That path holds one part at a time, so on the shapes
+# The partitioned cell term is charged on the cells of the largest single
+# account, not on the whole file. That path holds one part at a time, so on the shapes
 # the fit measured, forty accounts to a pair, a part is small and the cell cost
 # nearly vanishes; with one account, or two, the part is nearly the whole file
 # and the width comes back. Measured on this build on 2026-12-20, one child
@@ -236,6 +238,41 @@ def _ledger_files(paths: Iterable[str]) -> Iterable[Path]:
             yield entry
 
 
+def largest_account_part(
+    paths: Iterable[str],
+    account_column: str,
+    max_bytes: Optional[int] = None,
+    delimiter: Optional[str] = None,
+    encoding: Optional[str] = None,
+) -> Tuple[int, int]:
+    """The cells and the bytes of the heaviest single account: the part the split holds.
+
+    One account is in memory at a time, so the part is what the path costs, not
+    the file: with forty accounts a part is small, and with one or two it is
+    nearly the whole file. The heaviest part is the one the estimate charges for,
+    picked by what it costs rather than by its cells alone, because a part of a
+    few very long rows is expensive in bytes and cheap in cells. The same
+    delimiter and encoding the reader resolved are used, so a semicolon file is
+    not read as one cell a row.
+    """
+
+    wanted = normalize_header(account_column)
+    per_cells: Dict[str, int] = {}
+    per_bytes: Dict[str, int] = {}
+    for path in _ledger_files(paths):
+        _scan_accounts(
+            Path(path), wanted, per_cells, per_bytes, max_bytes, delimiter, encoding
+        )
+    if not per_cells:
+        return 0, 0
+    heaviest = max(
+        per_cells,
+        key=lambda name: PARTITIONED_PER_BYTE * per_bytes.get(name, 0)
+        + PARTITIONED_CELL_BYTES * per_cells[name],
+    )
+    return per_cells[heaviest], per_bytes.get(heaviest, 0)
+
+
 def largest_account_cells(
     paths: Iterable[str],
     account_column: str,
@@ -258,17 +295,16 @@ def largest_account_cells(
     caller does not know them yet, by the reader's own two functions.
     """
 
-    wanted = normalize_header(account_column)
-    per_account: Dict[str, int] = {}
-    for path in _ledger_files(paths):
-        _scan_accounts(Path(path), wanted, per_account, max_bytes, delimiter, encoding)
-    return max(per_account.values()) if per_account else 0
+    return largest_account_part(
+        paths, account_column, max_bytes, delimiter, encoding
+    )[0]
 
 
 def _scan_accounts(
     path: Path,
     wanted: str,
     per_account: Dict[str, int],
+    per_bytes: Dict[str, int],
     max_bytes: Optional[int],
     delimiter: Optional[str] = None,
     encoding: Optional[str] = None,
@@ -308,6 +344,11 @@ def _scan_accounts(
             return
     index = None
     width = 1
+    # The reader raises its own field limit, and a ledger of long rows is a
+    # shape the guard exists for: a 300,000 character cell is legal here and
+    # would otherwise make the csv module raise before a single row was counted.
+    previous_limit = csv.field_size_limit()
+    csv.field_size_limit(csvio.MAX_FIELD_BYTES)
     try:
         with open(
             str(path), "r", encoding=resolved_encoding, errors="replace", newline=""
@@ -322,8 +363,16 @@ def _scan_accounts(
                     continue
                 value = cells[index] if 0 <= index < len(cells) else ""
                 per_account[value] = per_account.get(value, 0) + max(len(cells), width)
+                # The row's own bytes, as the file holds them: the cells plus a
+                # delimiter between each. Quoting can add a byte or two, which
+                # the 1.2 margin covers.
+                per_bytes[value] = per_bytes.get(value, 0) + sum(
+                    len(cell) + 1 for cell in cells
+                )
     except (OSError, csv.Error):
         return
+    finally:
+        csv.field_size_limit(previous_limit)
 
 
 def _scan_file(path: Path, max_bytes: Optional[int] = None) -> Tuple[int, int, int]:
@@ -402,6 +451,7 @@ def estimate_peak_bytes(
     partitioned: bool,
     total_cells: int = 0,
     largest_cells: Optional[int] = None,
+    largest_bytes: Optional[int] = None,
 ) -> int:
     """The peak this pair is expected to need, from its cells, rows and bytes.
 
@@ -414,7 +464,12 @@ def estimate_peak_bytes(
     """
 
     return terms(
-        total_bytes, total_rows, partitioned, total_cells, largest_cells
+        total_bytes,
+        total_rows,
+        partitioned,
+        total_cells,
+        largest_cells,
+        largest_bytes=largest_bytes,
     )["estimate"]
 
 
@@ -425,6 +480,7 @@ def terms(
     total_cells: int = 0,
     largest_cells: Optional[int] = None,
     in_memory: bool = False,
+    largest_bytes: Optional[int] = None,
 ) -> Dict[str, int]:
     """The four numbers the estimate is made of, in bytes, and their sum.
 
@@ -456,8 +512,12 @@ def terms(
         cells = largest_cells
     else:
         cells = total_cells
+    if partitioned and largest_bytes is not None:
+        charged_bytes = largest_bytes
+    else:
+        charged_bytes = total_bytes
     rows_term = per_row * max(total_rows, 0)
-    bytes_term = int(per_byte * max(total_bytes, 0))
+    bytes_term = int(per_byte * max(charged_bytes, 0))
     cells_term = per_cell * max(cells, 0)
     return {
         "floor": FLOOR_BYTES,
@@ -465,6 +525,7 @@ def terms(
         "bytes": bytes_term,
         "cells": cells_term,
         "cells_count": max(cells, 0),
+        "bytes_count": max(charged_bytes, 0),
         "per_row": per_row,
         "per_byte": per_byte,
         "per_cell": per_cell,
@@ -519,6 +580,7 @@ def check(
     allow: bool = False,
     total_cells: int = 0,
     largest_cells: Optional[int] = None,
+    largest_bytes: Optional[int] = None,
 ) -> Optional[str]:
     """The refusal message for a pair that cannot fit, or None when it can.
 
@@ -531,14 +593,19 @@ def check(
     if available is None:
         return None
     measured = terms(
-        total_bytes, total_rows, partitioned, total_cells, largest_cells
+        total_bytes,
+        total_rows,
+        partitioned,
+        total_cells,
+        largest_cells,
+        largest_bytes=largest_bytes,
     )
     estimate = measured["estimate"]
     if estimate <= available:
         return None
     where = ""
-    if partitioned and largest_cells is not None:
-        where = ", counted on the largest account's cells"
+    if partitioned and (largest_cells is not None or largest_bytes is not None):
+        where = ", counted on the largest account's part"
     return (
         "this pair is %s over %d row(s) and %d cell(s)%s. The estimate is the %s "
         "floor, plus %d bytes per row for %s, plus %.2f times the bytes for %s, plus "
@@ -568,6 +635,7 @@ def estimate_without_spool(
     partitioned: bool,
     total_cells: int = 0,
     largest_cells: Optional[int] = None,
+    largest_bytes: Optional[int] = None,
 ) -> int:
     """The peak when the run has no scratch file and holds its report in memory."""
 
@@ -578,6 +646,7 @@ def estimate_without_spool(
         total_cells,
         largest_cells,
         in_memory=True,
+        largest_bytes=largest_bytes,
     )["estimate"]
 
 
@@ -589,6 +658,7 @@ def check_without_spool(
     allow: bool = False,
     total_cells: int = 0,
     largest_cells: Optional[int] = None,
+    largest_bytes: Optional[int] = None,
 ) -> Optional[str]:
     """The refusal message for a run that cannot open its scratch file.
 
@@ -607,6 +677,7 @@ def check_without_spool(
         total_cells,
         largest_cells,
         in_memory=True,
+        largest_bytes=largest_bytes,
     )
     estimate = measured["estimate"]
     if estimate <= available:

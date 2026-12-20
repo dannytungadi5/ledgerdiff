@@ -319,7 +319,7 @@ class TheLargestAccountScanReadsWhatTheReaderReads(TempDirTestCase):
         self.assertEqual(completed.returncode, 3, completed.stderr[-300:])
         # 30 rows a side over three accounts is 10 rows a part, four cells a
         # row, two files: 80 cells in the largest account against 240 in all.
-        self.assertIn("80 cell(s), counted on the largest account's cells", completed.stderr)
+        self.assertIn("80 cell(s), counted on the largest account's part", completed.stderr)
         self.assertNotIn("240 cell(s)", completed.stderr)
 
 
@@ -364,7 +364,7 @@ class TheRefusalAddsUpToItsOwnTotal(unittest.TestCase):
             largest_cells=500_000,
         )
         self.assertIn("500000 cell(s)", message)
-        self.assertIn("counted on the largest account's cells", message)
+        self.assertIn("counted on the largest account's part", message)
         measured = budget.terms(
             4_600_392, 40_000, True, total_cells=2_000_000, largest_cells=500_000
         )
@@ -398,3 +398,62 @@ class ASpoollessRunIsEstimatedOnItsOwnFit(unittest.TestCase):
         self.assertIsNotNone(refusal)
         self.assertIn("scratch file could not be opened", refusal)
         self.assertIn("--ignore-memory-guard", refusal)
+
+
+class ThePartitionedByteTermIsChargedOnThePart(unittest.TestCase):
+    """The byte term follows the part, not the whole file, on the partitioned path."""
+
+    def test_the_byte_term_uses_the_largest_part(self) -> None:
+        from ledgerdiff import budget
+
+        whole = budget.terms(10_000_000, 400, True, total_cells=2_000)
+        part = budget.terms(
+            10_000_000, 400, True, total_cells=2_000, largest_bytes=250_000
+        )
+        self.assertEqual(whole["bytes"], int(budget.PARTITIONED_PER_BYTE * 10_000_000))
+        self.assertEqual(part["bytes"], int(budget.PARTITIONED_PER_BYTE * 250_000))
+        self.assertLess(part["estimate"], whole["estimate"])
+
+    def test_a_long_row_pair_in_one_account_is_charged_for_its_bytes(self) -> None:
+        from ledgerdiff import budget
+
+        one = budget.terms(
+            120_000_000, 400, True, total_cells=2_000,
+            largest_cells=200, largest_bytes=120_000_000,
+        )
+        self.assertEqual(one["bytes_count"], 120_000_000)
+        self.assertEqual(one["bytes"], int(budget.PARTITIONED_PER_BYTE * 120_000_000))
+        # With one account the part is the whole file, which is the case that
+        # was 2.43 times under when the term was 0.2 of it.
+        self.assertGreater(one["bytes"], 100_000_000)
+        # With two, half the file is in memory and half the term is charged.
+        two = budget.terms(
+            120_000_000, 400, True, total_cells=2_000,
+            largest_cells=100, largest_bytes=60_000_000,
+        )
+        self.assertEqual(two["bytes"], int(budget.PARTITIONED_PER_BYTE * 60_000_000))
+        self.assertLess(two["estimate"], one["estimate"])
+
+    def test_the_part_is_the_heaviest_account(self) -> None:
+        import tempfile
+        from pathlib import Path
+
+        from ledgerdiff import budget
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            paths = []
+            for name in ("a.csv", "b.csv"):
+                path = root / name
+                path.write_text(
+                    "id,account,amount,date,note\n"
+                    "K1,AC-0,1,2026-01-01,short\n"
+                    "K2,AC-1,1,2026-01-01,%s\n" % ("y" * 5000),
+                    encoding="utf-8",
+                )
+                paths.append(str(path))
+            cells, part_bytes = budget.largest_account_part(tuple(paths), "account")
+        # Both accounts hold one row of five cells a file; AC-1's row carries
+        # 5,000 bytes and AC-0's does not, so the part charged is AC-1's.
+        self.assertEqual(cells, 10)
+        self.assertEqual(part_bytes, 2 * (len("K2,AC-1,1,2026-01-01,") + 5000 + 1))
