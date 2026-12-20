@@ -54,7 +54,7 @@ re-runs the demo and fails when the page stops matching.
 
 <!-- evidence:tests:start -->
 
-321 tests, about 33 seconds.
+327 tests, about 32 seconds.
 
 <!-- evidence:tests:end -->
 
@@ -74,18 +74,18 @@ The table below is generated from `evidence.json`, which one run wrote, so it ca
 
 The fingerprint covers every file git reports in the checkout, except three: `README.md` and `RESULTS.md`, which are rendered from the record, and `evidence.json`, which carries the fingerprint. Those three are outside it on purpose, so the fingerprint of the commit that publishes the numbers equals the fingerprint of the commit they were measured on. `python3 record_evidence.py --fingerprint` prints the fingerprint of any checkout, and `python3 verify.py` fails when the recorded commit is not in the history of the tree it is run on, or when the fingerprint has moved.
 
-What that does not prove, stated plainly. The fingerprint proves the covered content is equal, not that the three excluded files are identical. The `clean` flag is what the recorder observed about its own working tree, not an observation of the historical checkout. The number checks cover the generated result block only: a number typed elsewhere in this README is not checked by them. `verify.py` re-runs the suite, but the benchmark, the fuzz run and their timings are values from the record, not re-measured on the spot, and the CI workflow does not run the benchmark at all; its runs are linked in `RESULTS.md`. A decision id proves the identity of a key group across runs, not that the contents of that group are unchanged. Row order does not change the verdict: `tests/test_trail.py::TheTrail::test_the_trail_survives_a_different_row_order` reverses the rows in both files of the golden pair and asserts the same reasons, the same decision ids and the same file and line for each finding. The report text itself is not byte-identical under a shuffle, because a line number moves with its row, and nothing here claims otherwise.
+What that does not prove, stated plainly. The fingerprint proves the covered content is equal, not that the three excluded files are identical. The `clean` flag is what the recorder observed about its own working tree, not an observation of the historical checkout. The number checks cover the generated result block only: a number typed elsewhere in this README is not checked by them. `verify.py` re-runs the suite, but the benchmark, the fuzz run and their timings are values from the record, not re-measured on the spot, and the CI workflow does not run the benchmark at all; its runs are linked in `RESULTS.md`. A decision id proves the identity of a key group across runs, not that the contents of that group are unchanged. Row order does not change the decision on the one pair `tests/test_trail.py` uses: `TheTrail::test_the_trail_survives_a_different_row_order` reverses the rows in both files of that pair and asserts the same reasons and the same decision ids, and that each line a finding names still holds that finding's key in the shuffled file. That is one pair, not every input, and the printed report is not byte-identical under a shuffle, because a line number moves with its row. The scope of the numbers above: one run, on this machine, over the tree the fingerprint names. The benchmark row describes the one generated pair `benchmark.py` builds, not a general claim about speed or memory, and the fuzz row describes the corpus files that run drew from.
 
 <!-- evidence:table:start -->
 
 | Item | Command | What the last run measured |
 | ---- | ------- | -------------------------- |
-| Test suite | `python3 -m unittest discover -s tests -t .` | 321 discovered, 321 ran, 321 passed, 0 failed, 0 errors, 0 skipped, 32.909 s |
-| Self verification | `python3 verify.py` | 6/6 checks passed, 0 failed, 321 tests ran |
-| Benchmark | `python3 benchmark.py` | 20000 rows against 19626 rows, 1197 differences, 2.531 s, peak memory 123.1 MiB |
-| Fuzz run | `python3 fuzz.py --cases 300` | 300 cases from 7 corpus files, 0 crashes, 0 timeouts, 17.186 s |
+| Test suite | `python3 -m unittest discover -s tests -t .` | 327 discovered, 327 ran, 327 passed, 0 failed, 0 errors, 0 skipped, 32.043 s |
+| Self verification | `python3 verify.py` | 6/6 checks passed, 0 failed, 327 tests ran |
+| Benchmark | `python3 benchmark.py` | 20000 rows in a, 19626 rows in b, 1197 differences, 2.351 s, peak memory 123.0 MiB |
+| Fuzz run | `python3 fuzz.py --cases 300` | 300 cases from 7 corpus files, 0 crashes, 0 timeouts, 15.977 s |
 
-Measured on 2026-12-20, 15:25 to 15:28 UTC, Python 3.10.12, on the tree with fingerprint `f4efe842e98d77fcb4185065e8ad9be1441ce212`, taken from commit `ea90d643f1f0` with a clean working tree.
+Measured on 2026-12-20, 15:51 to 15:53 UTC, Python 3.10.12, on the tree with fingerprint `59384a115d981f9fcf959cd35c58039d2dd2cae0`, taken from commit `c121180596af` with 3 file(s) changed on top of it, which are the files this page was published with.
 
 <!-- evidence:table:end -->
 
@@ -355,13 +355,13 @@ Differences: 4
       amount_a=340.50 amount_b=340.55 delta=0.05 tolerance=0
    2. only_in_a                  key=TX-1003  decision=dceeb846b  (a line 4)
       present only in examples/ledger_a.csv
-      account= amount=90.00 date=2026-01-04
+      amount=90.00 date=2026-01-04
    3. duplicate_count_mismatch   key=TX-1006  decision=d1d0bc09a
       identical rows appear 2 time(s) in examples/ledger_a.csv but 1 time(s) in examples/ledger_b.csv
       count_a=2 count_b=1
    4. only_in_b                  key=TX-1004  decision=d54bfe9ef  (b line 4)
       present only in examples/ledger_b.csv
-      account= amount=90.00 date=2026-01-04
+      amount=90.00 date=2026-01-04
 
 Notes: 1
    1. day_precision              key=TX-1007  decision=de611b0f7  (a line 8 b line 7)

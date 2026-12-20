@@ -62,13 +62,13 @@ Differences: 4
       amount_a=340.50 amount_b=340.55 delta=0.05 tolerance=0
    2. only_in_a                  key=TX-1003  decision=dceeb846b  (a line 4)
       present only in left.csv
-      account= amount=90.00 date=2026-01-04
+      amount=90.00 date=2026-01-04
    3. only_in_a                  key=TX-1005  decision=d8366bf07  (a line 6)
       present only in left.csv
-      account= amount=10.00 date=2026-01-06
+      amount=10.00 date=2026-01-06
    4. only_in_b                  key=TX-1006  decision=d1d0bc09a  (b line 5)
       present only in right.csv
-      account= amount=15.00 date=2026-01-07
+      amount=15.00 date=2026-01-07
 
 Notes: 0
 
@@ -125,18 +125,18 @@ Differences: 6
    2. only_in_a                  key=TX-1003  decision=da35ee40e  (a line 4)
       present only in left.csv
       account=AC-1 amount=90.00 date=2026-01-04
-   3. balance_mismatch           key=AC-1  decisions=df6479f71,d54cb7407,da35ee40e
+   3. balance_mismatch           key=AC-1  decisions=d54cb7407,da35ee40e,df6479f71
       account AC-1 totals differ by 89.95, outside the 0 tolerance
-      account=AC-1 sum_a=1680.50 sum_b=1590.55 rows_a=3 rows_b=2 delta=89.95 account_label=AC-1
+      account=AC-1 sum_a=1680.50 sum_b=1590.55 rows_a=3 rows_b=2 delta=89.95
    4. only_in_a                  key=TX-1005  decision=d6e36968a  (a line 6)
       present only in left.csv
       account=AC-2 amount=10.00 date=2026-01-06
-   5. balance_mismatch           key=AC-2  decisions=db5ed34f7,d6e36968a
+   5. balance_mismatch           key=AC-2  decisions=d6e36968a,db5ed34f7
       account AC-2 totals differ by 10.00, outside the 0 tolerance
-      account=AC-2 sum_a=85.25 sum_b=75.25 rows_a=2 rows_b=1 delta=10.00 account_label=AC-2
+      account=AC-2 sum_a=85.25 sum_b=75.25 rows_a=2 rows_b=1 delta=10.00
    6. account_missing_in_a       key=AC-3  decision=d72eb0b75
       account AC-3 has 1 row(s) in b and no rows in a; its rows are not listed one by one
-      account=AC-3 sum_b=15.00 rows_b=1 account_label=AC-3
+      account=AC-3 sum_b=15.00 rows_b=1
 
 Notes: 0
 

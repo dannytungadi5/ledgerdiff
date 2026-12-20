@@ -22,21 +22,21 @@ moved.
 
 | Item | Value |
 | ---- | ----- |
-| Date of run | 2026-12-20, 15:25 to 15:28 UTC |
+| Date of run | 2026-12-20, 15:51 to 15:53 UTC |
 | Python | 3.10.12 |
 | Platform | Linux-7.3.4-x86_64-with-glibc2.35 |
 | Packages installed for the run | none; the tool and the suite import only the standard library |
 | Files installed from this repository | none; the tool is run from the checkout |
-| Commit measured | ea90d643f1f071681591309b51fbc88041558903 |
-| Working tree at that moment | clean |
-| Tree fingerprint (every file git reports, except this page, RESULTS.md and evidence.json) | `f4efe842e98d77fcb4185065e8ad9be1441ce212` |
-| Tests discovered, run and passed | 321, 321, 321 |
+| Commit measured | c121180596af7b0fb3aa532ea677d6e430461bde |
+| Working tree at that moment | 3 file(s) changed on top of that commit, listed in `evidence.json` |
+| Tree fingerprint (every file git reports, except this page, RESULTS.md and evidence.json) | `59384a115d981f9fcf959cd35c58039d2dd2cae0` |
+| Tests discovered, run and passed | 327, 327, 327 |
 | Tests failed, errors, skipped | 0, 0, 0 |
-| Suite duration | 32.909 s |
+| Suite duration | 32.043 s |
 | Self verification | 6/6 checks, 0 failed |
-| Fuzz cases, crashes, timeouts, seconds | 300, 0, 0, 17.186 |
+| Fuzz cases, crashes, timeouts, seconds | 300, 0, 0, 15.977 |
 | Benchmark rows a, rows b, matched, differences | 20000, 19626, 19626, 1197 |
-| Benchmark seconds, peak memory MiB | 2.531, 123.1 |
+| Benchmark seconds, peak memory MiB | 2.351, 123.0 |
 
 <!-- evidence:run:end -->
 
@@ -58,20 +58,20 @@ python3 -m unittest discover -s tests -t .
 Output, last lines:
 
 ```
-.................................................................................................................................................................................................................................................................................................................................
+.......................................................................................................................................................................................................................................................................................................................................
 ----------------------------------------------------------------------
-Ran 321 tests in 32.909s
+Ran 327 tests in 32.043s
 
 OK
 ```
 
-- tests discovered: 321
-- tests run: 321
-- passed: 321
+- tests discovered: 327
+- tests run: 327
+- passed: 327
 - failed: 0
 - errors: 0
 - skipped: 0
-- duration: 32.909 s
+- duration: 32.043 s
 
 <!-- evidence:suite:end -->
 
@@ -90,16 +90,16 @@ python3 verify.py
 Output:
 
 ```
-LedgerDiff self verification 2026-12-20T15:27:41+00:00
+LedgerDiff self verification 2026-12-20T15:53:14+00:00
 
-[pass] test suite               321 tests ran, 321 passed, 0 failed, 0 skipped
+[pass] test suite               327 tests ran, 327 passed, 0 failed, 0 skipped
 [pass] example reconciliation   4 differences, exit code 1, reasons amount_outside_tolerance, duplicate_count_mismatch, only_in_a, only_in_b
 [pass] hostile input            exit code 3, no traceback: True
 [pass] README example output    the README example block matches this run line for line
-[pass] evidence vs this tree    commit ea90d643f1f0 is in this history and the tree fingerprint still matches (f4efe842e98d)
+[pass] evidence vs this tree    commit c121180596af is in this history and the tree fingerprint still matches (59384a115d98)
 [pass] docs vs evidence         README.md and RESULTS.md match evidence.json
 
-Result: 6/6 checks passed, 0 failed, 321 tests ran
+Result: 6/6 checks passed, 0 failed, 0 skipped, 327 tests ran
 ```
 
 <!-- evidence:verify:end -->
@@ -135,8 +135,8 @@ bytes in b: 623712
 matched rows: 19626
 differences: 1197
 notes: 0
-seconds: 2.531
-peak memory MiB: 123.1
+seconds: 2.351
+peak memory MiB: 123.0
 exit code: 1
 ```
 
@@ -163,7 +163,7 @@ cases: 300
 crashes: 0
 timeouts: 0
 exit codes: 0 x6, 1 x45, 3 x249
-seconds: 17.186
+seconds: 15.977
 ```
 
 <!-- evidence:fuzz:end -->

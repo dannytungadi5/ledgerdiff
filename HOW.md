@@ -1,5 +1,16 @@
 # How LedgerDiff decides, one example per reason
 
+This page has 27 examples. That is the whole finding vocabulary: the 15 difference codes
+and the 12 note codes listed under `Reasons in the report` in the README, one example
+each. `tests/test_how.py` reads those two lists out of the README and fails if this page
+covers a different set, so the count on this line and the set below cannot drift apart.
+
+What this page does not cover, and why: the reader, amount and date **repair** codes are
+not findings. A repair says how a cell or a line was read and is recorded per file under
+`Files`, while a finding is a verdict about a row. A repair can appear in the same run as
+a finding but never stands in for one, and the repair codes are listed in the README
+rather than demonstrated here.
+
 Every block below quotes a run of the command above it, on the fixture shown: the lines
 of that run that carry the reason, plus its counts and its summary line. It is a quote of
 that output, not the whole of it, and the run is checked to have printed the reason it
@@ -170,7 +181,7 @@ python3 -m ledgerdiff --account-column account left.csv right.csv   # exit 1
 
 ```
 Differences: 2
-   2. balance_mismatch           key=AC-1  decisions=de44b7740,dd10ab027
+   2. balance_mismatch           key=AC-1  decisions=dd10ab027,de44b7740
 Notes: 0
 Summary: 1 row(s) matched, 2 difference(s), 0 note(s), exit code 1
 ```
