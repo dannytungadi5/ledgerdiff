@@ -391,8 +391,17 @@ Decisions: 7
   d54bfe9ef  key=TX-1004  paired=0 identical=0 only_in_a=0 only_in_b=1
     b line 4    only in b
 
+Materiality by reason code: 5 code(s), 180.05 in all, 0 finding(s) without a usable amount
+  amount_outside_tolerance difference 1 finding(s)  0.05
+  day_precision            note       1 finding(s)  not money
+  duplicate_count_mismatch difference 1 finding(s)  not money
+  only_in_a                difference 1 finding(s)  90.00
+  only_in_b                difference 1 finding(s)  90.00
+
 Summary: 5 row(s) matched, 4 difference(s), 1 note(s), exit code 1
 ```
+
+**Materiality, which is what the differences cost.** After the decisions, the text report prints one line per reason code: how many findings carry it and, for the codes that carry money, the total of the absolute values of their amounts. The JSON report carries the same thing under `materiality`, as `codes` with `code`, `severity`, `count`, `total` and `not_summed`, plus the run's own `total` and `not_summed`. It aggregates findings the run has already made and decides nothing: it cannot change a pairing, a verdict, a tolerance or an exit code, and the exit code is the same with or without it. The rules, stated exactly. Every code that appears is listed, differences and notes alike. A code carries money when its findings carry an amount: `amount_outside_tolerance` and `within_tolerance` carry the delta they measured, `balance_mismatch` and `balance_ok` the account's delta, and `only_in_a` and `only_in_b` the row's own amount. The total is the sum of absolute values, so a surplus and a shortfall of the same size do not cancel; that is deliberate, because the question is how much money is in dispute, not which way it moved. A finding of a money-bearing code with no usable amount, which is a row whose amount could not be read, is counted in `not_summed` and is never guessed at, and a code whose findings all lack an amount prints `not summed` rather than a zero. The sums are taken in a context wide enough for the tool's whole exact domain, 200 significant digits, so a total is exact and not rounded; the only figure that can be outside that domain is a total of more than about a million maximum-size amounts, which no ledger inside the input limits reaches. With `--no-notes` the notes are hidden above, so they are left out of the block as well, and the block always covers exactly the findings the report shows. What it does not do: it does not net a difference against its counterpart, it does not convert currency, and it does not tell you which single finding matters most, only which code carries the most money.
 
 `--max-findings` limits the text report only: the count of rows printed under Differences and Notes. The JSON report always carries every finding, because a machine reading it should not have to know how the text was trimmed. `--format json` returns the same findings as structured data, including the reader repairs per file and the exit code the run would produce. Its `summary` keeps two different things apart: `summary.codes` counts finding codes, one key per reason that appeared, so its numbers add up to the differences and notes; `summary.counters` holds pairing counts that are not reasons at all, `paired` (rows paired after a cost comparison) and `identical_pairs` (rows that matched exactly). `summary.matched` is the total of both, and `summary.compared_columns` / `summary.ignored_columns` say which columns the verdict covered.
 

@@ -86,6 +86,11 @@ Decisions: 6
   d1d0bc09a  key=TX-1006  paired=0 identical=0 only_in_a=0 only_in_b=1
     b line 5    only in b
 
+Materiality by reason code: 3 code(s), 115.05 in all, 0 finding(s) without a usable amount
+  amount_outside_tolerance difference 1 finding(s)  0.05
+  only_in_a                difference 2 finding(s)  100.00
+  only_in_b                difference 1 finding(s)  15.00
+
 Summary: 3 row(s) matched, 4 difference(s), 0 note(s), exit code 1
 ```
 
@@ -154,6 +159,12 @@ Decisions: 6
   d72eb0b75  account=AC-3  key=TX-1006  account present on one side only  paired=0 identical=0 only_in_a=0 only_in_b=1
     b line 5    only in b
 
+Materiality by reason code: 4 code(s), 200.00 in all, 0 finding(s) without a usable amount
+  account_missing_in_a     difference 1 finding(s)  not money
+  amount_outside_tolerance difference 1 finding(s)  0.05
+  balance_mismatch         difference 2 finding(s)  99.95
+  only_in_a                difference 2 finding(s)  100.00
+
 Summary: 3 row(s) matched, 6 difference(s), 0 note(s), exit code 1
 ```
 
@@ -178,7 +189,7 @@ chosen pairing:
 ```
 
 ```
-python3 -m ledgerdiff --format json left.csv right.csv   # exit 1, first 30 of 339 lines
+python3 -m ledgerdiff --format json left.csv right.csv   # exit 1, first 30 of 366 lines
 ```
 
 ```
@@ -212,7 +223,7 @@ python3 -m ledgerdiff --format json left.csv right.csv   # exit 1, first 30 of 3
         "decimal_separator": ".",
         "thousands_separator": null
       },
-... 309 more line(s) of the same report
+... 336 more line(s) of the same report
 ```
 
 The first run exits 1 because the two ledgers differ, which is the answer to the

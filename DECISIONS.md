@@ -738,3 +738,46 @@ own 1.17.
 
 - Code: `ledgerdiff/budget.py`, `ledgerdiff/cli.py`
 - Tests: `tests/test_budget.py`, `tests/test_cli.py`
+
+## 56. What the differences cost, by reason code
+
+An operator reading a report wants one thing before the rows: which kinds of
+difference there are, how many, and how much money they carry. The tool now
+prints that, in the text report after the decisions and in the JSON report under
+`materiality`, and it is an addition: no pairing, matching, tolerance, verdict,
+exit code or existing finding's wording changed, and `budget.py` did not move
+because the summary is computed from findings the run has already made, one
+small accumulator per reason code rather than per finding.
+
+The rules, which are the whole design. Every code that appears is listed with
+its count, differences and notes alike. A code carries money when its findings
+carry an amount: the delta of `amount_outside_tolerance` or `within_tolerance`,
+the account delta of `balance_mismatch` or `balance_ok`, and the row's own
+amount for `only_in_a` and `only_in_b`. The total is the sum of absolute values,
+so a surplus and a shortfall of the same size do not cancel: the question is how
+much money is in dispute, not which way it moved. A finding of a money-bearing
+code with no usable amount, which is a row whose amount could not be read, is
+counted in `not_summed` and never guessed at, and a code whose findings all lack
+an amount prints `not summed` rather than a zero. The sums run in a 200-digit
+context, wide enough for the tool's whole exact domain, so a total is exact.
+With `--no-notes` the notes are hidden, so they are left out of the block too,
+and the block always covers exactly the findings the report shows.
+
+**What moved because output moved.** `tests/spool_reference.json` pins the exact
+bytes of the report on 202 fixtures and the documented command line, and
+`make_reference.py` re-recorded it on this build: the parity property it holds,
+that the spooled and in-memory paths render the same bytes, is unchanged and
+still tested on every fixture, and what the file no longer says is that the
+report is byte-identical to the build before the spool. `HOW.md` and `DEMO.md`
+were regenerated from real runs, as their own tests require. The benchmark peak
+measured 109.1 MiB before this change and 109.1 MiB after it, so the guard's
+constants and their bands are untouched.
+
+**What it does not do.** It does not net a difference against its counterpart,
+it does not convert currency, and it does not rank single findings: it says
+which code carries the most money, not which row matters most. A row whose
+amount is unreadable is counted, not valued, and the block says so on its own
+line.
+
+- Code: `ledgerdiff/materiality.py`, `ledgerdiff/report.py`
+- Tests: `tests/test_materiality.py`

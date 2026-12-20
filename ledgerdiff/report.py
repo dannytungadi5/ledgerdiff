@@ -8,6 +8,7 @@ from typing import Dict, List, Optional, Sequence
 
 from . import __version__
 from .matching import Finding, MatchConfig, MatchResult, Prepared
+from .materiality import summarize
 from .model import escape_text, format_decimal
 from .status import exit_code_for
 
@@ -347,6 +348,12 @@ def render_text(
             "  ... %d more decision(s) not shown"
             % (len(result.decisions) - len(shown_decisions))
         )
+    lines.append("")
+    # The block covers the findings this report shows: with --no-notes the notes
+    # are hidden above, so they are not summed here either.
+    lines.extend(
+        summarize(list(differences) + (list(notes) if show_notes else [])).lines()
+    )
     exit_code = exit_code_for(result)
     lines.append("")
     lines.append(
@@ -524,6 +531,10 @@ def iter_json(
                 "a": left.as_json(),
                 "b": right.as_json(),
             },
+        ),
+        (
+            "materiality",
+            summarize(list(differences) + list(result.notes)).as_json(),
         ),
         (
             "summary",
