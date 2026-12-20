@@ -308,14 +308,19 @@ The order of the findings also changes: the partition walks accounts one at a ti
 
 ## 42. Refuse the pair that cannot fit, before reading it
 
-> The estimate in this entry was replaced twice: entry 46 refitted it as a sum of
-> a row term and a byte term, and entry 48 made the guard estimate for the plan the
-> run will actually execute. The rest of this entry, what the guard does and how it
-> refuses, still describes the tool.
+> **What in this entry is history.** The formula was replaced twice: entry 46
+> refitted it as a sum of a row term and a byte term, and entry 48 made the guard
+> estimate for the plan the run will actually execute. Where the body below gives
+> the shape of the formula, read it as the entry's own record, not as the current
+> one; `ledgerdiff/budget.py` holds the constants in force, with the runs they came
+> from, and the README states the formula the code computes. **What still holds:**
+> why the guard exists, what it refuses with, that rows are counted before anything
+> is parsed, that two directories are summed, and that the flag is the only way
+> past it.
 
 The memory floor is real: on 300,000 rows over 40 accounts the partitioned path still peaks at 1,160.9 MiB, 27% below the whole-file path and no lower as accounts are added, because what stays in memory is the merged result and each decision holds the rows it paired. Rather than rebuild the report to stream, the tool now refuses up front a pair it cannot be expected to hold.
 
-`ledgerdiff/budget.py` turns the actual bytes and rows of the pair into an expected peak: 32 MiB, plus 2,136 bytes per row and 4.05 times the bytes on the partitioned path, and 3,090 bytes per row and 4.18 times the bytes on the whole-file path, and compares that with the memory the machine reports as free. Every term is a fit over the eight runs in the module's table times 1.2, so the estimate sits between 1.15 and 1.23 times the peak each of those runs really used; the fixed 32 MiB covers the 19.3 MiB a run on the 582-byte example pair uses. Rows are counted before anything is parsed, by walking the files for line breaks, and two directories are measured as the sum of the files in them. The check runs before any file is opened and refuses with exit 3, naming the pair's size, its rows, the cost per row and per byte, the estimate, the free memory and `--ignore-memory-guard`. That flag is the only way past it, so nothing starts and then dies halfway without the user having asked for it.
+`ledgerdiff/budget.py` turns the actual bytes and rows of the pair into an expected peak and compares that with the memory the machine reports as free. The constants are not repeated here, because they have been refitted twice and a copy in prose is how this entry came to disagree with the code: the module states them with the runs they came from, and the README states the formula the code computes. Rows are counted before anything is parsed, by walking the files for line breaks, and two directories are measured as the sum of the files in them. The check runs before any file is opened and refuses with exit 3, naming the pair's size, its rows, the cost per row and per byte, the estimate, the free memory and `--ignore-memory-guard`. That flag is the only way past it, so nothing starts and then dies halfway without the user having asked for it.
 
 The tests keep the estimate honest in both directions. `tests_heavy/test_guard_estimate.py::TheEstimateIsAboveTheRealPeak` runs a 40,000 row pair for real and asserts the estimate is above the peak that run actually used, so the guard cannot be optimistic. `tests/test_budget.py::TheRefusal` states a free-memory figure the pair genuinely exceeds, proves the run really does exceed it, and asserts the refusal; then it runs the same pair with the flag and gets the ordinary verdict, and runs the example pair to show a normal case is not refused. A machine that cannot report its free memory is not guarded at all, and the figure it does report is the host's view of what is free: inside a container or under an address space limit the real ceiling can be lower, which is why a refused pair is a decision the user can take back and an accepted pair is not a promise. The estimate counts bytes and rows, not open handles or the number of accounts, so the partition's handle cap is a separate limit and not part of this arithmetic.
 
