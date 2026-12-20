@@ -1,0 +1,40 @@
+{
+  "run": {
+    "date": "2026-12-20",
+    "window": "08:25 to 08:26 UTC",
+    "python": "3.10.12",
+    "platform": "Linux-7.3.4-x86_64-with-glibc2.35"
+  },
+  "tests": {
+    "run": 239,
+    "seconds": 13.049,
+    "failed": 0,
+    "skipped": 0,
+    "discovered": 239,
+    "passed": 239,
+    "tail": "...............................................................................................................................................................................................................................................\n----------------------------------------------------------------------\nRan 239 tests in 13.049s\n\nOK"
+  },
+  "verify": {
+    "checks": 7,
+    "passed": 7,
+    "failed": 0,
+    "output": "LedgerDiff self verification 2026-12-20T08:26:27+00:00\n\n[pass] test suite               239 tests ran, 239 passed, 0 failed, 0 skipped\n[pass] example reconciliation   4 differences, exit code 1, reasons amount_outside_tolerance, duplicate_count_mismatch, only_in_a, only_in_b\n[pass] hostile input            exit code 3, no traceback: True\n[pass] README example output    the README example block matches this run line for line\n[pass] RESULTS test count       RESULTS.md states 239 tests, this run counted 239\n[pass] docs from evidence       README.md and RESULTS.md match evidence.json\n[pass] README test count        README states 239, this run counted 239\n\nResult: 7/7 checks passed, 0 failed, 239 tests ran"
+  },
+  "fuzz": {
+    "cases": 300,
+    "corpus_files": 7,
+    "crashes": 0,
+    "timeouts": 0,
+    "seconds": 15.639,
+    "output": "seed: 11\ncorpus files: 7\ncases: 300\ncrashes: 0\ntimeouts: 0\nexit codes: 0 x6, 1 x45, 3 x249\nseconds: 15.639"
+  },
+  "benchmark": {
+    "rows_a": 20000,
+    "rows_b": 19626,
+    "matched": 19626,
+    "differences": 1197,
+    "seconds": 2.383,
+    "peak_memory_mib": 110.9,
+    "output": "seed: 7\nrows in a: 20000\nrows in b: 19626\nbytes in a: 635599\nbytes in b: 623712\nmatched rows: 19626\ndifferences: 1197\nnotes: 0\nseconds: 2.383\npeak memory MiB: 110.9\nexit code: 1"
+  }
+}

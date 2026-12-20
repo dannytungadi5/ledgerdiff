@@ -123,6 +123,77 @@ class DoublePost(unittest.TestCase):
             self.assertNotIn("possible_double_post", out)
 
 
+class JsonDecisions(unittest.TestCase):
+    """JSON must let a reader trace every pair, every one sided row and every bad row."""
+
+    def _payload(self, root: Path, left: str, right: str, extra=()):
+        left_path = _write(root / "a.csv", "id,date,amount,account\n" + left)
+        right_path = _write(root / "b.csv", "id,date,amount,account\n" + right)
+        code, out, _ = _run([str(left_path), str(right_path), "--format", "json", *extra])
+        return code, json.loads(out)
+
+    def test_a_pair_carries_account_file_and_row(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            code, payload = self._payload(
+                root,
+                "A1,2026-01-01,10,X\n",
+                "A1,2026-01-01,10,X\n",
+                extra=("--account-column", "account"),
+            )
+            self.assertEqual(code, 0)
+            decision = payload["decisions"][0]
+            self.assertEqual(decision["account"], "X")
+            pair = decision["pairs"][0]
+            self.assertTrue(pair["identical"])
+            self.assertEqual(pair["a"]["file"], str(root / "a.csv"))
+            self.assertEqual(pair["a"]["line"], 2)
+            self.assertEqual(pair["b"]["line"], 2)
+            self.assertEqual(pair["a"]["account"], "X")
+
+    def test_a_one_sided_row_is_traceable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            code, payload = self._payload(
+                root, "A1,2026-01-01,10,X\n", "B1,2026-01-02,20,X\n"
+            )
+            self.assertEqual(code, 1)
+            keys = {decision["key"]: decision for decision in payload["decisions"]}
+            self.assertEqual(len(keys["A1"]["only_in_a"]), 1)
+            self.assertEqual(keys["A1"]["only_in_a"][0]["line"], 2)
+            self.assertEqual(keys["A1"]["only_in_a"][0]["file"], str(root / "a.csv"))
+            self.assertEqual(len(keys["B1"]["only_in_b"]), 1)
+
+    def test_a_bad_row_is_traceable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            code, payload = self._payload(
+                root, "A1,2026-01-01,ten,X\n", "A1,2026-01-01,10,X\n"
+            )
+            self.assertEqual(code, 3)
+            self.assertEqual(len(payload["bad_rows"]), 1)
+            row = payload["bad_rows"][0]
+            self.assertEqual(row["key"], "A1")
+            self.assertEqual(row["line"], 2)
+            self.assertEqual(row["file"], str(root / "a.csv"))
+            self.assertIn("unparseable_amount", row["problems"])
+
+    def test_an_account_missing_on_one_side_still_has_a_decision(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write(root / "L" / "ONLY.csv", "id,date,amount\nA1,2026-01-01,10\n")
+            _write(root / "R" / "OTHER.csv", "id,date,amount\nA1,2026-01-01,10\n")
+            code, out, _ = _run([str(root / "L"), str(root / "R"), "--format", "json"])
+            payload = json.loads(out)
+            missing = [
+                decision
+                for decision in payload["decisions"]
+                if decision["account_missing_on_one_side"]
+            ]
+            self.assertEqual(len(missing), 2)
+            self.assertTrue(all(d["only_in_a"] or d["only_in_b"] for d in missing))
+
+
 class PerSideFormats(unittest.TestCase):
     def test_an_ambiguous_amount_is_read_per_side(self):
         with tempfile.TemporaryDirectory() as tmp:

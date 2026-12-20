@@ -28,7 +28,13 @@ Run the tests with one command:
 python3 -m unittest discover -s tests -t .
 ```
 
-234 tests, about 13 seconds. That is the only test command; it needs nothing but Python.
+<!-- evidence:tests:start -->
+
+239 tests, about 13 seconds.
+
+<!-- evidence:tests:end -->
+
+That is the only test command; it needs nothing but Python.
 
 Self verification, also one command:
 
@@ -36,7 +42,7 @@ Self verification, also one command:
 python3 verify.py
 ```
 
-It runs the suite, reconciles the example ledgers, throws a hostile input at the CLI, checks that the numbers in this README match the run, and prints a pass or fail count with the date.
+It runs the suite, reconciles the example ledgers, throws a hostile input at the CLI, checks that the example output in this README is what the command prints today, and checks that every number in this README and in `RESULTS.md` matches one recorded run. It prints a pass or fail count with the date.
 
 ## Judging criteria
 
@@ -49,15 +55,20 @@ It runs the suite, reconciles the example ledgers, throws a hostile input at the
 
 ## Verification and benchmark results
 
-Last run **2026-12-20 (UTC)**, from a fresh clone in a new virtual environment with no packages installed. The full transcript is in `RESULTS.md`.
+The table below is generated from `evidence.json`, which one run wrote, so it cannot drift from the run. The run was made from a fresh clone in a new virtual environment with no packages installed, and the date, window and Python version it used are in the table and in `RESULTS.md`.
 
-| What | Command | Result |
-| ---- | ------- | ------ |
-| Test suite | `python3 -m unittest discover -s tests -t .` | 197 discovered, 197 ran, 197 passed, 0 failed, 0 skipped, 12.689 s |
-| Self verification | `python3 verify.py` | 4 of 4 checks passed |
-| Example run | `python3 -m ledgerdiff examples/ledger_a.csv examples/ledger_b.csv` | 4 differences, 1 note, exit code 1 |
-| Benchmark | `python3 benchmark.py` | 20000 rows against 19626 rows, 1197 differences, 2.386 s |
-| Fuzz run | `python3 fuzz.py --cases 300` | 300 cases from 7 corpus files, 0 crashes, 0 timeouts, 15.832 s |
+<!-- evidence:table:start -->
+
+| Item | Command | What the last run measured |
+| ---- | ------- | -------------------------- |
+| Test suite | `python3 -m unittest discover -s tests -t .` | 239 discovered, 239 ran, 239 passed, 0 failed, 0 skipped, 13.049 s |
+| Self verification | `python3 verify.py` | 7/7 checks passed, 0 failed, 239 tests ran |
+| Benchmark | `python3 benchmark.py` | 20000 rows against 19626 rows, 1197 differences, 2.383 s, peak memory 110.9 MiB |
+| Fuzz run | `python3 fuzz.py --cases 300` | 300 cases from 7 corpus files, 0 crashes, 0 timeouts, 15.639 s |
+
+Measured on 2026-12-20, 08:25 to 08:26 UTC, Python 3.10.12.
+
+<!-- evidence:table:end -->
 
 The benchmark is deterministic: `python3 benchmark.py` with the default seed 7 always builds the same pair of files, so the row and difference counts can be reproduced exactly. The seconds depend on the machine and will move between runs.
 
@@ -86,6 +97,9 @@ examples/     the two ledgers used in the output below
 verify.py     one command that runs the suite and the example checks
 benchmark.py  one command that builds a pair of ledgers and times a run
 fuzz.py       one command that mutates the corpus and counts crashes
+record_evidence.py  runs the four commands above and writes evidence.json
+render_evidence.py  renders evidence.json into README.md and RESULTS.md
+evidence.json       the numbers one run measured, and the output it printed
 ```
 
 Inside `ledgerdiff/`, one module per concern: `csvio.py` reads bytes into rows and records every repair, `numbers.py` parses amounts into exact decimals, `dates.py` parses and compares dates, `matching.py` normalises records and pairs them, `report.py` renders text or JSON, `cli.py` parses the command line and sets the exit code.

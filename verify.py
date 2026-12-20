@@ -6,8 +6,10 @@ Run it from a clean checkout:
 
 It runs the whole test suite, reconciles the example ledgers, throws a hostile
 input at the CLI, compares the example block in README.md with what the command
-prints today, and checks that the test counts stated in README.md and RESULTS.md
-match what this run measured. Every check prints pass or fail with a one line reason.
+prints today, checks that the test counts stated in README.md and RESULTS.md
+match what this run measured, and checks that every generated number in both
+documents still matches the recorded run in evidence.json. Every check prints
+pass or fail with a one line reason.
 """
 
 from __future__ import annotations
@@ -152,6 +154,22 @@ def _readme_numbers() -> tuple:
     return int(match_obj.group(1))
 
 
+def _check_evidence() -> tuple:
+    """Every generated number in README.md and RESULTS.md must match evidence.json."""
+
+    completed = subprocess.run(
+        [sys.executable, str(ROOT / "render_evidence.py"), "--check"],
+        cwd=str(ROOT),
+        capture_output=True,
+        text=True,
+    )
+    output = (completed.stdout + completed.stderr).strip()
+    ok = completed.returncode == 0
+    if ok:
+        return True, output or "the documents match evidence.json"
+    return False, output or "render_evidence.py --check exited %d" % completed.returncode
+
+
 def main() -> int:
     started = datetime.now(timezone.utc).replace(microsecond=0)
     checks = []
@@ -173,6 +191,9 @@ def main() -> int:
 
     ok, reason = _check_results_numbers(ran)
     checks.append(("RESULTS test count", ok, reason))
+
+    ok, reason = _check_evidence()
+    checks.append(("docs from evidence", ok, reason))
 
     stated = _readme_numbers()
     ok = stated == ran
