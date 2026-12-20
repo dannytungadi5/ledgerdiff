@@ -1,5 +1,11 @@
 name: verify
 
+# The workflow reads the repository and runs the tests. It never writes: no step
+# commits, pushes, tags or releases, and the token is limited to reading the
+# contents it checks out.
+permissions:
+  contents: read
+
 on:
   push:
     branches: [main]
