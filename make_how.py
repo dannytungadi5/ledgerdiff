@@ -168,14 +168,71 @@ CASES = [
         "right": HEADER + "K1,AC-1,10.00,2026-01-02T06:30:00+07:00\n",
         "args": [],
     },
+    {
+        "code": "ambiguous_pairing",
+        "why": "Two pairings explain the key equally well, so the report shows the alternative it did not take.",
+        "left": HEADER + "K1,AC-1,10.00,2026-01-01\nK1,AC-1,20.00,2026-01-01\n",
+        "right": HEADER + "K1,AC-1,15.00,2026-01-01\nK1,AC-1,15.00,2026-01-02\n",
+        "args": [],
+    },
+    {
+        "code": "duplicate_field_order",
+        "why": "Two rows on one side hold the same values assigned to different columns.",
+        "left": "id,amount,date,note,ref\n"
+        + "K1,10.00,2026-01-01,rent,R1\nK1,10.00,2026-01-01,R1,rent\n",
+        "right": "id,amount,date,note,ref\nK1,10.00,2026-01-01,rent,R1\n",
+        "args": [],
+    },
+    {
+        "code": "naive_assumed_utc",
+        "why": "One side carries no UTC offset and is read as UTC, so the two timestamps agree on the day.",
+        "left": HEADER + "K1,AC-1,10.00,2026-01-01T09:00:00\n",
+        "right": HEADER + "K1,AC-1,10.00,2026-01-01T09:00:00Z\n",
+        "args": [],
+    },
+    {
+        "code": "balance_skipped",
+        "why": "A row has no usable amount, so the account total is not compared and the run says why.",
+        "left": HEADER + "K1,AC-1,10.00,2026-01-01\nK2,AC-1,oops,2026-01-02\n",
+        "right": HEADER + "K1,AC-1,10.00,2026-01-01\n",
+        "args": ["--account-column", "account"],
+    },
+    {
+        "code": "column_missing_in_a",
+        "why": "A column exists on one side only, and the comparison names the side that lacks it.",
+        "left": HEADER + "K1,AC-1,10.00,2026-01-01\n",
+        "right": "id,account,amount,date,note\nK1,AC-1,10.00,2026-01-01,rent\n",
+        "args": ["--compare-all"],
+    },
+    {
+        "code": "column_missing_in_file",
+        "why": "One file in a directory lacks a column the other files carry, and the file is named.",
+        "left_files": {
+            "AC-1.csv": "id,account,amount,date,note\nK1,AC-1,10.00,2026-01-01,rent\n",
+            "AC-2.csv": "id,account,amount,date\nK2,AC-2,20.00,2026-01-02\n",
+        },
+        "right_files": {
+            "AC-1.csv": "id,account,amount,date,note\nK1,AC-1,10.00,2026-01-01,rent\n",
+            "AC-2.csv": "id,account,amount,date,note\nK2,AC-2,20.00,2026-01-02,fee\n",
+        },
+        "args": ["--compare-all"],
+    },
 ]
 
 
-def _run(args, left_text, right_text, root):
-    left = root / "left.csv"
-    right = root / "right.csv"
-    left.write_text(left_text, encoding="utf-8")
-    right.write_text(right_text, encoding="utf-8")
+def _run(args, left_text, right_text, root, left_files=None, right_files=None):
+    if left_files or right_files:
+        left = root / "left"
+        right = root / "right"
+        for directory, files in ((left, left_files), (right, right_files)):
+            directory.mkdir(parents=True, exist_ok=True)
+            for name, text in (files or {}).items():
+                (directory / name).write_text(text, encoding="utf-8")
+    else:
+        left = root / "left.csv"
+        right = root / "right.csv"
+        left.write_text(left_text, encoding="utf-8")
+        right.write_text(right_text, encoding="utf-8")
     completed = subprocess.run(
         [sys.executable, "-m", "ledgerdiff", *args, str(left), str(right)],
         cwd=str(ROOT),
@@ -229,7 +286,14 @@ def build():
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         for case in CASES:
-            completed = _run(case["args"], case["left"], case["right"], root)
+            completed = _run(
+                case["args"],
+                case.get("left", ""),
+                case.get("right", ""),
+                root,
+                case.get("left_files"),
+                case.get("right_files"),
+            )
             output = completed.stdout + completed.stderr
             printed = _reason_codes(output)
             if case["code"] not in printed:
@@ -247,9 +311,10 @@ def build():
             parts.append("## `%s`\n" % case["code"])
             parts.append(case["why"] + "\n")
             parts.append("```")
+            inputs = "left/ right/" if case.get("left_files") or case.get("right_files") else "left.csv right.csv"
             parts.append(
-                "python3 -m ledgerdiff %sleft.csv right.csv   # exit %d"
-                % (flags + " " if flags else "", completed.returncode)
+                "python3 -m ledgerdiff %s%s   # exit %d"
+                % (flags + " " if flags else "", inputs, completed.returncode)
             )
             parts.append("```\n")
             parts.append("```")

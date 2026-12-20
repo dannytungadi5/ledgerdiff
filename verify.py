@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import io
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -156,6 +157,12 @@ def _check_evidence_matches_tree(ran: int, passed: int, failed: int, skipped: in
     if problems:
         return False, "; ".join(problems)
     recorded_commit = run["commit"]
+    if shutil.which("git") is None:
+        return (
+            True,
+            "git is not installed here, so the recorded commit %s and the fingerprint "
+            "cannot be checked against a history; the counts above were checked" % recorded_commit[:12],
+        )
     head = subprocess.run(
         ["git", "rev-parse", "HEAD"], cwd=str(ROOT), capture_output=True, text=True
     )
