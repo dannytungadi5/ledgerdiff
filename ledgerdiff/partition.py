@@ -47,6 +47,8 @@ from .dates import DateOrder, DateOrderVotes
 from .findings import _account_sort_key
 from .matching import (
     ColumnPlan,
+    _assign_decision_ids,
+    _link_decisions,
     MatchConfig,
     MatchResult,
     Prepared,
@@ -57,7 +59,6 @@ from .matching import (
 from .model import RawRow, Repair, Table, normalize_header
 from .numbers import NumberFormat, NumberFormatVotes
 from .records import normalize_account
-from .records import prepare_table as _records_prepare_table  # noqa: F401
 
 # Parts held open at once while a file is split. Small enough that a pair with
 # thousands of accounts stays far below any per-process handle limit, large
@@ -334,6 +335,8 @@ def match_by_account(
                 thousands_b,
             )
             _merge(merged, part)
+        _assign_decision_ids(merged.decisions)
+        _link_decisions(merged)
     return merged, facts_left, facts_right
 
 
@@ -371,7 +374,9 @@ def _match_one_account(
         _name_after_original(prepared, facts.path)
         sides.append(prepared)
     left, right = sides
-    return match(left, right, config, plan=plan)
+    # The ids are assigned once, over the merged result, so a decision carries
+    # the same id whether it was reconciled before or after another account.
+    return match(left, right, config, plan=plan, defer_ids=True)
 
 
 def _name_after_original(prepared: Prepared, path: str) -> None:

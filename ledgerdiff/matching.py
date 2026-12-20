@@ -481,6 +481,7 @@ def match(
     right: Prepared,
     config: MatchConfig,
     plan: Optional[ColumnPlan] = None,
+    defer_ids: bool = False,
 ) -> MatchResult:
     """Reconcile two prepared tables.
 
@@ -735,8 +736,11 @@ def match(
             result.findings.append(finding)
             stats[finding.code] += 1
 
-    _assign_decision_ids(result.decisions)
-    _link_decisions(result)
+    if not defer_ids:
+        # A partitioned run assigns ids once, over the merged result, so an id
+        # never depends on which account was reconciled first.
+        _assign_decision_ids(result.decisions)
+        _link_decisions(result)
     result.stats = dict(stats)
     return result
 
@@ -837,11 +841,11 @@ def _link_decisions(result: MatchResult) -> None:
 
     for finding in result.findings:
         if finding.decision_ids and isinstance(finding.decision_ids[0], KeyDecision):
-            stamped = [
+            stamped = sorted(
                 decision.decision_id
                 for decision in finding.decision_ids
                 if isinstance(decision, KeyDecision)
-            ]
+            )
             finding.decision_ids = stamped
             finding.decision_id = stamped[0] if len(stamped) == 1 else ""
             continue
@@ -881,7 +885,9 @@ def _link_decisions(result: MatchResult) -> None:
         if not chosen and account:
             for decision in by_account.get(account, []):
                 take(decision)
-        finding.decision_ids = [decision.decision_id for decision in chosen]
+        # Sorted, so an aggregate lists the same ids in the same order however the
+        # rows arrived: the set was already stable, the printed order was not.
+        finding.decision_ids = sorted(decision.decision_id for decision in chosen)
         finding.decision_id = finding.decision_ids[0] if len(finding.decision_ids) == 1 else ""
 
 
