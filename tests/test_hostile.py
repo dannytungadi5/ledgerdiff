@@ -45,7 +45,7 @@ class MalformedCsvTest(TempDirTestCase):
         self.assert_cli_decides(
             b'id,amount,date\nA1,"10,2026-01-01\n',
             b"id,amount,date\nA1,10,2026-01-01\n",
-            1,
+            3,
             in_stdout="unparseable_amount",
         )
 
@@ -67,7 +67,7 @@ class MalformedCsvTest(TempDirTestCase):
 
     def test_quotes_everywhere_are_read_as_broken_numbers(self) -> None:
         payload = b'"id","amount","date"\n"A1",""10"","2026-01-01"\n'
-        self.assert_cli_decides(payload, payload, 1, in_stdout="unparseable_amount")
+        self.assert_cli_decides(payload, payload, 3, in_stdout="unparseable_amount")
 
     def test_nul_bytes_are_removed_and_reported(self) -> None:
         self.assert_cli_decides(
@@ -89,7 +89,7 @@ class MalformedCsvTest(TempDirTestCase):
         self.assert_cli_decides(
             b"id,amount,date\nA1,10,2026-01-01\nA2,\xff\xfe,2026-01-02\n",
             b"id,amount,date\nA1,10,2026-01-01\n",
-            1,
+            3,
             in_stdout="unparseable_amount",
         )
 
@@ -98,7 +98,7 @@ class MalformedCsvTest(TempDirTestCase):
         self.assert_cli_decides(
             ("id,amount,date\nA1,%s,2026-01-01\n" % long_value).encode("utf-8"),
             b"id,amount,date\nA1,10,2026-01-01\n",
-            1,
+            3,
             in_stdout="unparseable_amount",
         )
 
