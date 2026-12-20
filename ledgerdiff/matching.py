@@ -921,3 +921,57 @@ def _classify(
                 )
             )
     return findings
+
+
+def explain_key(
+    left: Prepared, right: Prepared, config: MatchConfig, key_value: str
+) -> List[str]:
+    """Show how one key was paired: the rows, the costs and every best pairing."""
+
+    def matches(record: Record) -> bool:
+        return "|".join(record.key) == key_value or record.account == key_value
+
+    left_rows = [record for record in left.records if matches(record)]
+    right_rows = [record for record in right.records if matches(record)]
+    if not left_rows and not right_rows:
+        return []
+
+    lines = ["key: %s" % key_value, ""]
+    for label, rows in (("a", left_rows), ("b", right_rows)):
+        lines.append("%s rows:" % label)
+        for record in rows:
+            lines.append(
+                "  line %-4d amount=%-16s date=%s"
+                % (
+                    record.line,
+                    format_decimal(record.amount) or "-",
+                    record.moment.describe() if record.moment else "-",
+                )
+            )
+        if not rows:
+            lines.append("  none")
+        lines.append("")
+
+    if left_rows and right_rows:
+        lines.append("pair costs (weighted, amount, date, ratio, days):")
+        for left_record in left_rows:
+            for right_record in right_rows:
+                cost = _pair_cost(left_record, right_record, config)
+                lines.append(
+                    "  a%-4d b%-4d %s"
+                    % (left_record.line, right_record.line, " ".join(str(part) for part in cost))
+                )
+        lines.append("")
+        pairs, unpaired_left, unpaired_right, notes = _assign(left_rows, right_rows, config)
+        lines.append("chosen pairing:")
+        for left_record, right_record in pairs:
+            lines.append("  a%-4d b%-4d" % (left_record.line, right_record.line))
+        for record in unpaired_left:
+            lines.append("  a%-4d unpaired" % record.line)
+        for record in unpaired_right:
+            lines.append("  b%-4d unpaired" % record.line)
+        for code, message in notes:
+            lines.append("%s: %s" % (code, message))
+    else:
+        lines.append("one side has no row for this key, so there is nothing to pair")
+    return lines

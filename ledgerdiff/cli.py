@@ -10,7 +10,14 @@ from typing import List, Optional, Sequence
 
 from . import __version__
 from .csvio import read_table
-from .matching import MatchConfig, Tolerance, match, prepare_directory, prepare_table
+from .matching import (
+    MatchConfig,
+    Tolerance,
+    explain_key,
+    match,
+    prepare_directory,
+    prepare_table,
+)
 from .model import InputError, UsageError
 from .report import render_json, render_text
 
@@ -166,6 +173,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="how many findings to print (default: 200)",
     )
     parser.add_argument(
+        "--explain-key",
+        default=None,
+        help="print how one key was paired and exit, without a reconciliation report",
+    )
+    parser.add_argument(
         "--no-notes",
         action="store_true",
         help="hide explanatory notes and print differences only",
@@ -284,6 +296,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 decimal_separator=args.decimal_separator,
                 thousands_separator=args.thousands_separator,
             )
+        if args.explain_key:
+            lines = explain_key(left, right, config, args.explain_key)
+            if not lines:
+                sys.stderr.write(
+                    "ledgerdiff: key %r was not found in either file\n" % args.explain_key
+                )
+                return EXIT_INPUT
+            sys.stdout.write("\n".join(lines) + "\n")
+            return EXIT_OK
         result = match(left, right, config)
         if args.format == "json":
             sys.stdout.write(render_json(result, config, left, right) + "\n")
