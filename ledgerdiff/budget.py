@@ -103,7 +103,7 @@ WHOLE_FILE_PER_BYTE = 1.2
 # comment used to carry belong to the fit made before findings and decisions
 # moved to disk, and are quoted here only as that history.
 WHOLE_FILE_CELL_BYTES = 105
-PARTITIONED_CELL_BYTES = 160
+PARTITIONED_CELL_BYTES = 120
 FLOOR_BYTES = 32 * 1024 * 1024
 
 MIB = 1024 * 1024
