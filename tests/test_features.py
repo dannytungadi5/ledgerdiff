@@ -650,12 +650,14 @@ class AccountIdentity(unittest.TestCase):
                 [str(left), str(right), "--account-column", "account", "--format", "json"]
             )
             payload = json.loads(out)
-            bad = [row for row in payload["bad_rows"] if "missing_account" in row["problems"]]
-            self.assertEqual(len(bad), 2)
-            for row in bad:
-                self.assertTrue(row["file"].endswith(".csv"))
-                self.assertGreater(row["line"], 1)
-                self.assertEqual(row["account"], "")
+            empty = [
+                note
+                for note in payload["notes"]
+                if note["code"] == "empty_account"
+            ]
+            self.assertEqual(len(empty), 1)
+            self.assertEqual(empty[0]["detail"]["rows_a"], "1")
+            self.assertEqual(empty[0]["detail"]["rows_b"], "1")
 
 
 class CompositeKeys(unittest.TestCase):

@@ -47,20 +47,37 @@ def _fixture(directory: Path, rows: int, accounts: int):
     return left, right
 
 
+_PEAK_WRAPPER = """import resource
+import subprocess
+import sys
+
+completed = subprocess.run(sys.argv[1:])
+peak = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
+sys.stderr.write("PEAK_MIB %.1f\\n" % (peak / 1024.0))
+sys.exit(completed.returncode)
+"""
+
+
+def _peak_of(stderr: str) -> float:
+    for line in stderr.splitlines():
+        if line.startswith("PEAK_MIB "):
+            return float(line.split()[1])
+    raise AssertionError("the run did not report its peak: %r" % stderr[-300:])
+
+
 def _run(args, available=None):
     environment = dict(os.environ)
     environment.pop(budget.AVAILABLE_ENV, None)
     if available is not None:
         environment[budget.AVAILABLE_ENV] = str(available)
     completed = subprocess.run(
-        [sys.executable, "-m", "ledgerdiff", *args],
+        [sys.executable, "-c", _PEAK_WRAPPER, sys.executable, "-m", "ledgerdiff", *args],
         cwd=str(ROOT),
         capture_output=True,
         text=True,
         env=environment,
     )
-    peak = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / 1024.0
-    return completed, peak
+    return completed, _peak_of(completed.stderr)
 
 
 class TheEstimate(unittest.TestCase):
@@ -69,8 +86,11 @@ class TheEstimate(unittest.TestCase):
             left, right = _fixture(Path(tmp), rows=40000, accounts=8)
             completed, peak = _run(["--account-column", "account", str(left), str(right)])
             self.assertEqual(completed.returncode, 1)
-            total = budget.input_bytes((str(left), str(right)))
-            estimate = budget.estimate_peak_bytes(total, partitioned=True) / MIB
+            total_bytes, total_rows = budget.measure((str(left), str(right)))
+            estimate = (
+                budget.estimate_peak_bytes(total_bytes, total_rows, partitioned=True)
+                / MIB
+            )
             self.assertGreaterEqual(
                 estimate,
                 peak,
@@ -79,21 +99,23 @@ class TheEstimate(unittest.TestCase):
             )
 
     def test_the_estimate_grows_with_the_bytes(self):
-        small = budget.estimate_peak_bytes(1 * MIB, partitioned=True)
-        large = budget.estimate_peak_bytes(10 * MIB, partitioned=True)
+        small = budget.estimate_peak_bytes(1 * MIB, 100, partitioned=True)
+        large = budget.estimate_peak_bytes(10 * MIB, 100, partitioned=True)
         self.assertLess(small, large)
 
     def test_the_partitioned_path_is_estimated_below_the_whole_file_path(self):
         self.assertLess(
-            budget.estimate_peak_bytes(10 * MIB, partitioned=True),
-            budget.estimate_peak_bytes(10 * MIB, partitioned=False),
+            budget.estimate_peak_bytes(10 * MIB, 100, partitioned=True),
+            budget.estimate_peak_bytes(10 * MIB, 100, partitioned=False),
         )
 
     def test_an_unknown_machine_is_not_a_refusal(self):
-        self.assertIsNone(budget.check(10 * MIB, True, available=None))
+        self.assertIsNone(budget.check(10 * MIB, 100, True, available=None))
 
     def test_the_flag_is_the_way_past_it(self):
-        self.assertIsNone(budget.check(10 * MIB, True, available=64 * MIB, allow=True))
+        self.assertIsNone(
+            budget.check(10 * MIB, 100, True, available=64 * MIB, allow=True)
+        )
 
 
 class TheRefusal(unittest.TestCase):
@@ -101,12 +123,22 @@ class TheRefusal(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             left, right = _fixture(Path(tmp), rows=40000, accounts=8)
             available = 64 * MIB
-            completed, peak = _run(
+            completed, _refused_peak = _run(
                 ["--account-column", "account", str(left), str(right)],
                 available=available,
             )
-            # The refusal is honest: this run really does need more than the
-            # memory the guard was told about.
+            # The refusal is honest: the same pair, run with the flag, really
+            # does need more than the memory the guard was told about.
+            _ran, peak = _run(
+                [
+                    "--account-column",
+                    "account",
+                    "--ignore-memory-guard",
+                    str(left),
+                    str(right),
+                ],
+                available=available,
+            )
             self.assertGreater(peak, available / MIB)
             self.assertEqual(completed.returncode, 3)
             self.assertEqual(completed.stdout, "")
