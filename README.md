@@ -28,7 +28,7 @@ Run the tests with one command:
 python3 -m unittest discover -s tests -t .
 ```
 
-149 tests, about 4 seconds. That is the only test command; it needs nothing but Python.
+159 tests, about 4 seconds. That is the only test command; it needs nothing but Python.
 
 Self verification, also one command:
 
@@ -53,10 +53,10 @@ Last run **2026-12-20 (UTC)**, from a fresh clone in a new virtual environment w
 
 | What | Command | Result |
 | ---- | ------- | ------ |
-| Test suite | `python3 -m unittest discover -s tests -t .` | 149 discovered, 149 ran, 149 passed, 0 failed, 0 skipped, 3.563 s |
+| Test suite | `python3 -m unittest discover -s tests -t .` | 159 discovered, 159 ran, 159 passed, 0 failed, 0 skipped, 3.766 s |
 | Self verification | `python3 verify.py` | 4 of 4 checks passed |
 | Example run | `python3 -m ledgerdiff examples/ledger_a.csv examples/ledger_b.csv` | 4 differences, 1 note, exit code 1 |
-| Benchmark | `python3 benchmark.py` | 20000 rows against 19626 rows, 1197 differences, 1.778 s |
+| Benchmark | `python3 benchmark.py` | 20000 rows against 19626 rows, 1197 differences, 1.802 s |
 
 The benchmark is deterministic: `python3 benchmark.py` with the default seed 7 always builds the same pair of files, so the row and difference counts can be reproduced exactly. The seconds depend on the machine and will move between runs.
 
@@ -95,7 +95,8 @@ Inside `ledgerdiff/`, one module per concern: `csvio.py` reads bytes into rows a
 - **Rows pair by cost, not by position.** Amount match first, then date, then the smallest relative difference, and identical rows pair before anything else. Groups larger than 7 rows per side use greedy pairing and say so.
 - **Ambiguity is reported, not resolved.** When two pairings explain a key equally well the report shows the alternative, because guessing would hide the ambiguity.
 - **Ambiguous numeric dates are flagged.** When a file gives no evidence of day-first or month-first, day-first is assumed and every such cell is marked `ambiguous_date_order` rather than quietly interpreted.
-- **Account totals are a second signal.** Row matching and the per account sum answer different questions, so both are reported.
+- **Account totals are a second signal.** Row matching and the per account sum answer different questions, so both are reported. When a row has no usable amount the total is skipped and said to be skipped (`balance_skipped`), not compared as if the row were zero.
+- **Control characters are escaped.** A key or value that carries a control byte is shown as `\x07`, so a report cannot move a terminal cursor.
 
 ## Matching rules
 
@@ -103,7 +104,9 @@ Inside `ledgerdiff/`, one module per concern: `csvio.py` reads bytes into rows a
 2. Columns are matched by name, so two files may order their columns differently.
 3. Rows that share a key are paired by cost, never by their position in the file: an exact match on amount and date first, then an amount match, then a date match, then the smallest relative difference. Identical rows pair before anything else, so duplicates cannot shift the pairing of the rows around them.
 4. When two pairings explain a key equally well, the report says `ambiguous_pairing` and shows the alternative.
-5. A key group with more than 7 rows on either side uses greedy pairing and is flagged `large_group_greedy`.
+5. Only the key, amount and date columns decide the result by default. Any other column is ignored unless it is named with `--compare` or every column is taken with `--compare-all`; a `--compare` column that does not exist in both files exits with code 3.
+6. A key group with more than 7 rows on either side uses greedy pairing and is flagged `large_group_greedy`.
+7. `--date-order dmy` or `--date-order mdy` forces the reading of ambiguous numeric dates, and the report says which order was used.
 
 ## Per account mode
 
@@ -116,6 +119,7 @@ A ledger often holds several accounts. `--account-column account` matches rows o
 - `--tolerance 0.50` is an absolute tolerance. The default is 0, which means exact.
 - The boundary is inclusive: a difference exactly equal to the tolerance is inside. `--tolerance-exclusive` flips that.
 - `--rel-tolerance 0.5` is a percentage and must be paired with `--rel-cap 5`, the largest amount a percentage may forgive. A percentage alone cannot forgive an unbounded difference on a large amount.
+- A non-finite or absurd tolerance is refused: `Infinity`, `NaN`, an absolute tolerance above 1000000000000 or a percentage above 1000 exit with code 2 instead of quietly forgiving everything.
 - Comparison uses exact decimals. Nothing is converted to float and nothing is rounded before comparing, so `0.004` against `0.006` is a difference of `0.002`.
 
 ## Exit codes
@@ -142,9 +146,9 @@ A ledger often holds several accounts. `--account-column account` matches rows o
 
 ## Reasons in the report
 
-Differences: `only_in_a`, `only_in_b`, `amount_outside_tolerance`, `date_mismatch`, `duplicate_count_mismatch`, `field_mismatch`, `missing_amount`, `missing_key`, `missing_account`, `balance_mismatch`, `account_missing_in_a`, `account_missing_in_b`, `unparseable_amount`, `unparseable_date`.
+Differences: `only_in_a`, `only_in_b`, `amount_outside_tolerance`, `date_mismatch`, `duplicate_count_mismatch`, `field_mismatch`, `missing_key`, `missing_account`, `balance_mismatch`, `account_missing_in_a`, `account_missing_in_b`, `unparseable_amount`, `unparseable_date`.
 
-Notes, which explain something without changing the exit code: `within_tolerance`, `date_timezone_conflict`, `naive_assumed_utc`, `day_precision`, `duplicate_exact`, `duplicate_field_order`, `ambiguous_pairing`, `large_group_greedy`, `balance_ok`.
+Notes, which explain something without changing the exit code: `within_tolerance`, `date_timezone_conflict`, `naive_assumed_utc`, `day_precision`, `duplicate_exact`, `duplicate_field_order`, `ambiguous_pairing`, `large_group_greedy`, `balance_ok`, `balance_skipped`.
 
 Reader repairs, shown per file: `bom`, `crlf`, `cr`, `blank_line`, `mixed_delimiters`, `row_delimiter_override`, `unterminated_quote`, `stray_quote`, `text_after_quote`, `embedded_newline`, `nul_byte`, `short_row`, `long_row`, `duplicate_header`, `empty_header`, `encoding_cp1252`, `encoding_replaced`.
 
