@@ -6,7 +6,6 @@ shell to set an address space limit with ulimit.
 
 from __future__ import annotations
 
-import json
 import os
 import subprocess
 import sys
@@ -16,7 +15,7 @@ from pathlib import Path
 
 from ledgerdiff import budget
 from tests.support import ROOT
-from tests_heavy.support import LINUX, LINUX_REASON, PEAK_WRAPPER
+from tests_heavy.support import LINUX, LINUX_REASON
 
 MIB = 1024 * 1024
 
