@@ -1,6 +1,6 @@
 """Hostile input tests: malformed CSV, mispaired duplicates, hidden differences.
 
-Every case here is an input a reviewer could hand the tool on purpose.  The
+Every case here is an input someone could hand the tool on purpose.  The
 rule the suite enforces is simple: the tool may say "I cannot read this" with a
 clear message, but it must never crash, never traceback, and never report a
 difference as reconciled.
