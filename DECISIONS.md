@@ -463,3 +463,52 @@ Two defects came out of an end-to-end audit with judge-style inputs, and neither
 - Code: `ledgerdiff/budget.py`, `ledgerdiff/cli.py`, `ledgerdiff/matching.py`
 - Tests: `tests_heavy/test_wide_and_groups.py`, `tests/test_budget.py`
 
+## 51. The report is written out as the run makes it, and the report does not move
+
+The peak used to grow with the number of distinct keys: every finding and every
+decision was held until the report was written. On pairs whose keys are nearly
+all distinct, measured as one child process per run: 20,000 rows peaked at
+138.9 MiB for the text report and 354.6 for JSON, and 10,000 rows at 78.4 and
+186.1. Splitting that by stage showed where it went: the reader's own records
+were 56.1 MiB at 10,000 rows and 94.7 at 20,000 before any matching, matching
+added 60.7 MiB per ten thousand rows, and rendering the JSON added another
+168.5 on top of the payload it built and the one string it dumped.
+
+Findings and decisions now go to a temporary file as the run makes them, and
+the report is read back from it. The text report takes the first findings and
+decisions it prints; the JSON report is emitted a piece at a time by a writer
+that reproduces `json.dumps(indent=2)` byte for byte instead of building the
+object and then the string. Peak at 20,000 rows is now 109.8 MiB for text and
+109.7 for JSON, and at 10,000 rows 63.4 and 63.3: the report no longer costs
+anything the reader did not already cost.
+
+An id is the shortest prefix of a decision's digest that no other decision in
+the run shares, so a decision's id depends on every other decision and cannot
+be known while the run is still making them. The spool therefore holds the
+digest and the id is cut from it when the line is read back, which keeps the
+id rule exactly as it was. A finding that named its decision when it was made
+keeps it; one that did not, such as a balance or schema finding, is placed by
+the row it sits on, then by its key, then by its account, and the index for
+that is only built when such a finding exists.
+
+What this did not do is make the peak independent of size. The reader's records
+are proportional to rows, and on a near-all-distinct pair that is proportional
+to keys; 46.4 MiB per ten thousand rows remains, which is the reader's own
+term. Holding the rows fixed and raising the keys from 2,000 to 20,000 now
+costs 2.5 MiB, against 58.0 MiB in JSON mode and 16.9 in text before. The
+remaining key term is the digest of each decision and the index that places an
+unnamed finding, and the balance finding that names every decision of its
+account, which is in the report itself.
+
+The report is unchanged, and that is tested rather than argued: the hashes in
+`tests/spool_reference.json` were recorded from the build before this change
+on 200 generated pairs and the documented example, for the text report, the
+text report truncated to two findings, and the JSON report, and the test
+compares both the in-memory path and the spooled path against them, byte for
+byte, including the command line the README documents. A machine with no
+writable temporary directory falls back to holding the run in memory rather
+than failing, and the spool directory is removed however the run ends.
+
+- Code: `ledgerdiff/spool.py`, `ledgerdiff/matching.py`, `ledgerdiff/report.py`, `ledgerdiff/cli.py`, `ledgerdiff/partition.py`
+- Tests: `tests/test_spool_identity.py`, `tests/spool_fixtures.py`, `tests_heavy/test_spool_peak.py`
+

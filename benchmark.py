@@ -30,6 +30,7 @@ sys.path.insert(0, str(ROOT))
 
 from ledgerdiff.csvio import read_table  # noqa: E402
 from ledgerdiff.matching import MatchConfig, match, prepare_table  # noqa: E402
+from ledgerdiff.spool import Spool  # noqa: E402
 
 HEADER = "id,amount,date,note\n"
 
@@ -90,7 +91,10 @@ def main() -> int:
         right_table = read_table(str(right_path))
         left = prepare_table(left_table, "a", config)
         right = prepare_table(right_table, "b", config)
-        result = match(left, right, config)
+        # The command line writes findings and decisions to disk as it makes
+        # them, so the figure this records is measured the same way.
+        with Spool() as spool:
+            result = match(left, right, config, spool=spool)
         elapsed = time.perf_counter() - started
         peak = peak_memory_mib()
 
