@@ -1,7 +1,9 @@
 # How LedgerDiff decides, one example per reason
 
-Every block below is the literal output of the command above it, run on the fixture
-shown. `tests/test_how.py` re-runs every case and fails when a block stops matching,
+Every block below quotes a run of the command above it, on the fixture shown: the lines
+of that run that carry the reason, plus its counts and its summary line. It is a quote of
+that output, not the whole of it, and the run is checked to have printed the reason it
+demonstrates. `tests/test_how.py` re-runs every case and fails when a block stops matching,
 so this page cannot drift from the tool.
 
 The fixtures are two small ledgers. The column names are the defaults: `id` for the key,
@@ -265,21 +267,22 @@ Summary: 1 row(s) matched, 1 difference(s), 0 note(s), exit code 1
 
 ## `large_group_greedy`
 
-More than seven rows for one key remain after identical rows pair, so pairing goes greedy.
+Twelve rows share a key on one side and three on the other, and no amount is equal, so more than seven rows are left after the best pairing and the rest are paired greedily.
 
 ```
 python3 -m ledgerdiff left.csv right.csv   # exit 1
 ```
 
 ```
-Differences: 1
-Notes: 0
-Summary: 9 row(s) matched, 1 difference(s), 0 note(s), exit code 1
+Differences: 12
+Notes: 1
+   1. large_group_greedy         key=K1  decision=d33495c5b
+Summary: 3 row(s) matched, 12 difference(s), 1 note(s), exit code 1
 ```
 
 ## `possible_double_post`
 
-A row on one side looks like a second posting of a row on the other.
+Two rows on the left carry the same account, amount and day under different keys, and the right has only one of them, so the extra one looks like a second posting.
 
 ```
 python3 -m ledgerdiff --double-post-hint left.csv right.csv   # exit 1
@@ -287,8 +290,9 @@ python3 -m ledgerdiff --double-post-hint left.csv right.csv   # exit 1
 
 ```
 Differences: 1
-Notes: 0
-Summary: 1 row(s) matched, 1 difference(s), 0 note(s), exit code 1
+Notes: 1
+   1. possible_double_post       key=K2  decision=decf1e0e8  (a line 3)
+Summary: 1 row(s) matched, 1 difference(s), 1 note(s), exit code 1
 ```
 
 ## `day_precision`
@@ -308,15 +312,16 @@ Summary: 1 row(s) matched, 0 difference(s), 1 note(s), exit code 0
 
 ## `date_timezone_conflict`
 
-The two sides state the same instant in different zones.
+The two timestamps fall on the same UTC day but on different local days, so the day comparison holds while the two ledgers disagree about the date.
 
 ```
-python3 -m ledgerdiff --date-granularity instant left.csv right.csv   # exit 0
+python3 -m ledgerdiff left.csv right.csv   # exit 0
 ```
 
 ```
 Differences: 0
-Notes: 0
-Summary: 1 row(s) matched, 0 difference(s), 0 note(s), exit code 0
+Notes: 1
+   1. date_timezone_conflict     key=K1  decision=d33495c5b  (a line 2 b line 2)
+Summary: 1 row(s) matched, 0 difference(s), 1 note(s), exit code 0
 ```
 

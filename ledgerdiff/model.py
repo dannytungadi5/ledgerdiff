@@ -120,13 +120,25 @@ class Table:
     delimiter: str
     encoding: str
     file_repairs: List[Repair] = field(default_factory=list)
+    # Column positions, filled on first use: every record asks for the same
+    # handful of names, and re-normalising the whole header per row is work the
+    # table can do once for itself.
+    _index_cache: Dict[str, int] = field(
+        default_factory=dict, repr=False, compare=False
+    )
 
     def index_of(self, name: str) -> Optional[int]:
         wanted = normalize_header(name)
-        for position, column in enumerate(self.header):
+        cached = self._index_cache.get(wanted)
+        if cached is not None:
+            return None if cached < 0 else cached
+        position = None
+        for index, column in enumerate(self.header):
             if normalize_header(column) == wanted:
-                return position
-        return None
+                position = index
+                break
+        self._index_cache[wanted] = -1 if position is None else position
+        return position
 
     def value_at(self, row: RawRow, name: str) -> str:
         position = self.index_of(name)

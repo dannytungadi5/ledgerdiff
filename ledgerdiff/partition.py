@@ -6,16 +6,28 @@ rows on one side only ever pair with that account's rows on the other, so the
 work can be done one account at a time and peak memory then follows the largest
 account rather than both files.
 
-Each file is walked once, and every row is written to one small file per
+Each file is walked once, and every row is written to one small part per
 account, so the rows of the file are never all in memory at the same time. The
 passes are:
 
 1. one streaming pass per file, splitting rows by account into a temporary
    directory, and deciding the file's number format, date order and repair
    counts from the same cells the whole-file reader would see;
-2. one ordinary reconciliation per account, over that account's two files;
+2. one ordinary reconciliation per account, over that account's two parts;
 3. one merge of the per-account results, with the column comparison decided
    once from the two headers.
+
+A part is written in a format of the partition's own, one JSON object per row,
+never in the source file's CSV. The source delimiter, quoting and encoding
+therefore cannot change the meaning of a value on the way through, and a value
+that held a delimiter, a quote or a line break arrives at the per-account read
+exactly as the reader repaired it. Each part also carries the line the row has
+in the ledger the user passed in, so the report names the user's lines.
+
+At most ``MAX_OPEN_PARTS`` parts are open at once. A pair with thousands of
+accounts would otherwise hold one handle per account and fail at whatever the
+machine's limit happens to be; the parts that are not open are reopened for
+append when their account comes round again.
 
 With no account column there is nothing to partition on, and the caller uses the
 ordinary whole-file path instead.
@@ -23,12 +35,14 @@ ordinary whole-file path instead.
 
 from __future__ import annotations
 
+import json
 import tempfile
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional, Set, Tuple
 
-from .csvio import scan_rows
+from .csvio import read_header, scan_rows
 from .dates import DateOrder, DateOrderVotes
 from .findings import _account_sort_key
 from .matching import (
@@ -40,9 +54,17 @@ from .matching import (
     match,
     prepare_table,
 )
-from .model import Table, normalize_header
+from .model import RawRow, Repair, Table, normalize_header
 from .numbers import NumberFormat, NumberFormatVotes
+from .records import normalize_account
 from .records import prepare_table as _records_prepare_table  # noqa: F401
+
+# Parts held open at once while a file is split. Small enough that a pair with
+# thousands of accounts stays far below any per-process handle limit, large
+# enough that the usual ledger keeps every part open.
+MAX_OPEN_PARTS = 16
+
+PART_SUFFIX = ".rows"
 
 
 class PartitionNotPossible(Exception):
@@ -87,11 +109,8 @@ def _safe_name(account: str, index: int) -> str:
     return "%03d_%s" % (index, keep or "no_account")
 
 
-def _quote(cell: str) -> str:
-    text = cell or ""
-    if any(char in text for char in ',"\n\r'):
-        return '"' + text.replace('"', '""') + '"'
-    return text
+def _part_path(out_dir: Path, side: str, account: Optional[str], index: int) -> Path:
+    return out_dir / ("%s_%s%s" % (side, _safe_name(account or "", index), PART_SUFFIX))
 
 
 def split_by_account(
@@ -102,20 +121,20 @@ def split_by_account(
     read_options: Optional[dict] = None,
     decimal_separator: Optional[str] = None,
     thousands_separator: Optional[str] = None,
-) -> Tuple[Set[str], Dict[str, str], SideFacts]:
-    """Write one small file per account for this side, and describe the file.
+) -> Tuple[Set[Optional[str]], Dict[Optional[str], Path], SideFacts]:
+    """Write one part per account for this side, and describe the file.
 
-    The file is walked once. Each data row is written to its account's file and
-    then dropped, so the memory held is one row plus the open handles. The same
+    The file is walked once. Each data row is written to its account's part and
+    then dropped, so the memory held is one row plus the open parts. The same
     walk decides the number format and the date order, from every cell in file
     order, and counts the repairs the report prints.
     """
 
     read_options = dict(read_options or {})
     facts = SideFacts(path=path)
-    accounts: Set[str] = set()
-    names: Dict[str, str] = {}
-    handles: Dict[str, object] = {}
+    accounts: Set[Optional[str]] = set()
+    parts: Dict[Optional[str], Path] = {}
+    handles: "OrderedDict[Optional[str], object]" = OrderedDict()
     repairs: Dict[str, int] = {}
     number_votes = NumberFormatVotes()
     date_votes = DateOrderVotes()
@@ -128,9 +147,29 @@ def split_by_account(
         state["amount"] = _column_index(header, config.amount_column)
         state["date"] = _column_index(header, config.date_column)
 
+    def handle_for(account: Optional[str]):
+        handle = handles.get(account)
+        if handle is not None:
+            handles.move_to_end(account)
+            return handle
+        # A part is closed before the next one is opened, so the count never
+        # goes above the cap even for an instant.
+        while len(handles) >= MAX_OPEN_PARTS:
+            _closed, oldest = handles.popitem(last=False)
+            oldest.close()
+        if account in parts:
+            handle = parts[account].open("a", encoding="utf-8", newline="")
+        else:
+            parts[account] = _part_path(out_dir, side, account, len(parts))
+            handle = parts[account].open("w", encoding="utf-8", newline="")
+        handles[account] = handle
+        return handle
+
     def on_row(line: int, values: List[str], row_repairs) -> None:
         index = state["account"]
-        account = values[index].strip() if index < len(values) else ""
+        account = (
+            normalize_account(values[index]) if index < len(values) else None
+        )
         accounts.add(account)
         facts.rows += 1
         amount_index = state["amount"]
@@ -141,30 +180,20 @@ def split_by_account(
             date_votes.add(values[date_index])
         for repair in row_repairs:
             repairs[repair.code] = repairs.get(repair.code, 0) + 1
-        handle = handles.get(account)
-        if handle is None:
-            name = _safe_name(account, len(names))
-            names[account] = name
-            target = out_dir / ("%s_%s.csv" % (side, name))
-            handle = target.open("w", encoding="utf-8", newline="")
-            lines = (out_dir / ("%s_%s.lines" % (side, name))).open(
-                "w", encoding="utf-8"
-            )
-            handles[account] = (handle, lines)
-            header = state["header"]
-            handle.write(",".join(_quote(cell) for cell in header) + "\n")
-        handle, lines = handles[account]
-        handle.write(",".join(_quote(cell) for cell in values) + "\n")
-        lines.write("%d\n" % line)
+        record = {
+            "l": line,
+            "v": values,
+            "r": [[repair.code, repair.message] for repair in row_repairs],
+        }
+        handle_for(account).write(json.dumps(record, ensure_ascii=False) + "\n")
 
     try:
         _header, delimiter, encoding, file_repairs = scan_rows(
             path, on_row, on_header=on_header, **read_options
         )
     finally:
-        for handle, lines in handles.values():
+        for handle in handles.values():
             handle.close()
-            lines.close()
 
     facts.delimiter = delimiter
     facts.encoding = encoding
@@ -178,17 +207,7 @@ def split_by_account(
         facts.number_format.thousands_separator = thousands_separator
     facts.date_order = date_votes.result()
     facts.accounts = len(accounts)
-    return accounts, names, facts
-
-
-def _account_file(
-    out_dir: Path, side: str, account: str, names: Dict[str, str]
-) -> Optional[Path]:
-    name = names.get(account)
-    if name is None:
-        return None
-    path = out_dir / ("%s_%s.csv" % (side, name))
-    return path if path.exists() else None
+    return accounts, parts, facts
 
 
 def _header_stub(path: str, facts: SideFacts) -> Prepared:
@@ -208,6 +227,38 @@ def _header_stub(path: str, facts: SideFacts) -> Prepared:
         date_order=facts.date_order,
         source=path,
         header_map=header_map,
+    )
+
+
+def _read_part(part: Path, facts: SideFacts) -> Table:
+    """Read one account's part back as a table in the ledger's own terms.
+
+    The part holds the values exactly as the reader repaired them and the line
+    each row has in the ledger the user passed in, so nothing here depends on
+    the source file's delimiter, quoting or encoding.
+    """
+
+    rows: List[RawRow] = []
+    with part.open("r", encoding="utf-8") as handle:
+        for text in handle:
+            item = json.loads(text)
+            line = int(item["l"])
+            rows.append(
+                RawRow(
+                    line=line,
+                    values=list(item["v"]),
+                    repairs=[
+                        Repair(code, message, line)
+                        for code, message in item.get("r") or []
+                    ],
+                )
+            )
+    return Table(
+        path=facts.path,
+        header=list(facts.header),
+        rows=rows,
+        delimiter=facts.delimiter,
+        encoding=facts.encoding,
     )
 
 
@@ -232,12 +283,25 @@ def match_by_account(
         raise ValueError("match_by_account needs an account column")
     read_options = dict(read_options or {})
 
+    # The account column is checked on both headers before a single part is
+    # written. Falling back to the whole-file path here keeps one message and
+    # one exit code for a missing column: that path names the file the user
+    # passed in and exits 3, instead of letting the partition leak a KeyError
+    # that a caller could read as a difference.
+    wanted = normalize_header(config.account_column)
+    for path in (left_path, right_path):
+        header = read_header(path, **read_options)
+        if wanted not in {normalize_header(column) for column in header}:
+            raise PartitionNotPossible(
+                "%s: no account column %r" % (path, config.account_column)
+            )
+
     with tempfile.TemporaryDirectory() as tmp:
         out_dir = Path(tmp)
-        accounts_left, names_left, facts_left = split_by_account(
+        accounts_left, parts_left, facts_left = split_by_account(
             left_path, config, out_dir, "a", read_options, decimal_a, thousands_a
         )
-        accounts_right, names_right, facts_right = split_by_account(
+        accounts_right, parts_right, facts_right = split_by_account(
             right_path, config, out_dir, "b", read_options, decimal_b, thousands_b
         )
         if facts_left.rows == 0 or facts_right.rows == 0:
@@ -258,10 +322,9 @@ def match_by_account(
             merged.stats[finding.code] = merged.stats.get(finding.code, 0) + 1
         for account in sorted(accounts_left | accounts_right, key=_account_sort_key):
             part = _match_one_account(
-                _account_file(out_dir, "a", account, names_left),
-                _account_file(out_dir, "b", account, names_right),
+                parts_left.get(account),
+                parts_right.get(account),
                 config,
-                read_options,
                 facts_left,
                 facts_right,
                 plan,
@@ -278,7 +341,6 @@ def _match_one_account(
     left_file: Optional[Path],
     right_file: Optional[Path],
     config: MatchConfig,
-    read_options: dict,
     facts_left: SideFacts,
     facts_right: SideFacts,
     plan: ColumnPlan,
@@ -287,7 +349,7 @@ def _match_one_account(
     decimal_b,
     thousands_b,
 ) -> MatchResult:
-    """Reconcile the two files of one account, or one side of a missing account."""
+    """Reconcile the two parts of one account, or one side of a missing account."""
 
     sides = []
     for path, side, facts, decimal, thousands in (
@@ -298,7 +360,7 @@ def _match_one_account(
             sides.append(_empty_prepared(side, facts))
             continue
         prepared = prepare_table(
-            _read_part(path, read_options),
+            _read_part(path, facts),
             side,
             config,
             decimal_separator=decimal,
@@ -307,7 +369,6 @@ def _match_one_account(
             date_order=facts.date_order,
         )
         _name_after_original(prepared, facts.path)
-        _restore_line_numbers(prepared, path)
         sides.append(prepared)
     left, right = sides
     return match(left, right, config, plan=plan)
@@ -316,42 +377,14 @@ def _match_one_account(
 def _name_after_original(prepared: Prepared, path: str) -> None:
     """Report the account's rows under the file they came from.
 
-    The rows of one account are read from a temporary file, but every message
-    the report prints names the ledger the user passed in, exactly as the
-    whole-file path names it.
+    The rows of one account are read from a part, but every message the report
+    prints names the ledger the user passed in, exactly as the whole-file path
+    names it.
     """
 
     prepared.table.path = path
     for record in prepared.records:
         record.source = path
-
-
-def _restore_line_numbers(prepared: Prepared, part: Path) -> None:
-    """Give every row back the line it has in the ledger the user passed in.
-
-    Each account is read from a small file of its own, where the rows are
-    numbered from one again. The sidecar written by the split pass holds the
-    original line of each row in order, so the report can name the line the user
-    would see in their own file.
-    """
-
-    sidecar = part.with_suffix(".lines")
-    if not sidecar.exists():
-        return
-    originals = [int(value) for value in sidecar.read_text(encoding="utf-8").split()]
-    if len(originals) != len(prepared.records):
-        raise PartitionNotPossible(
-            "%s: %d rows split but %d read back"
-            % (part.name, len(originals), len(prepared.records))
-        )
-    for record, line in zip(prepared.records, originals):
-        record.line = line
-
-
-def _read_part(path: Path, read_options: dict):
-    from .csvio import read_table
-
-    return read_table(str(path), **read_options)
 
 
 def _empty_prepared(side: str, facts: SideFacts) -> Prepared:

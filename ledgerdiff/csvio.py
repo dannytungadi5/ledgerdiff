@@ -410,7 +410,7 @@ def _repaired_row(
     return row.values, repairs
 
 
-def scan_rows(
+def _walk(
     path: str,
     on_row,
     on_header=None,
@@ -420,13 +420,14 @@ def scan_rows(
     max_rows: int = MAX_ROWS,
     max_field_bytes: int = MAX_FIELD_BYTES,
 ) -> Tuple[List[str], str, str, List[Repair]]:
-    """Walk one ledger file, handing each data row to ``on_row``.
+    """Walk one ledger file once, repairing rows the way every reader expects.
 
-    The same scanner, repairs, limits and encoding detection as :func:`read_table`,
-    but the rows are not kept: each data row is passed to the callback as
-    ``(line, values, repairs)``, already repaired the way :func:`read_table`
-    repairs it, and then dropped. That is what lets the account partition walk a
-    file without holding it.
+    This is the one opener: :func:`read_table`, :func:`scan_rows` and
+    :func:`read_header` all come through here, so a limit, a repair or an
+    encoding decision cannot drift between them. ``on_row(line, values,
+    repairs)`` receives each data row after the header and may drop it;
+    ``on_header(header)`` is called once, before the first row, and may raise to
+    stop the walk.
 
     Returns the header cells, the delimiter, the encoding and the file repairs.
     """
@@ -515,15 +516,21 @@ def scan_rows(
             max_field_bytes=max_field_bytes,
             path=path,
         )
+        state = {"header": None, "header_repairs": []}
+
         def _sink(line, values):
+            # The header is parsed once, here, and the same cells are used for
+            # the width of every row and for the header repairs, so the header
+            # is not normalised a second time at the end of the walk.
             if state["header"] is None:
-                state["header"] = _normalise_header(scanner.rows[0][1])[0]
+                header_cells, header_repairs = _normalise_header(scanner.rows[0][1])
+                state["header"] = header_cells
+                state["header_repairs"] = header_repairs
                 if on_header is not None:
-                    on_header(state["header"])
+                    on_header(header_cells)
             repaired, repairs = _repaired_row(line, values, len(state["header"]), detected)
             on_row(line, repaired, repairs)
 
-        state = {"header": None}
         scanner.sink = _sink
         scanner.feed(text)
         total = len(first)
@@ -576,9 +583,77 @@ def scan_rows(
 
     if not scanner.rows:
         raise InputError("%s: no rows found after removing blank lines" % path)
-    header_cells, header_repairs = _normalise_header(scanner.rows[0][1])
-    file_repairs.extend(header_repairs)
-    return header_cells, detected, used_encoding, file_repairs
+    if state["header"] is None:
+        # A file with a header and no data rows: the sink never ran, so the
+        # header is parsed here, once.
+        header_cells, header_repairs = _normalise_header(scanner.rows[0][1])
+        state["header"] = header_cells
+        state["header_repairs"] = header_repairs
+        if on_header is not None:
+            on_header(header_cells)
+    file_repairs.extend(state["header_repairs"])
+    return state["header"], detected, used_encoding, file_repairs
+
+
+class _HeaderOnly(Exception):
+    """Stop a walk once the header has been handed over."""
+
+    def __init__(self, header: List[str]) -> None:
+        super().__init__("header read")
+        self.header = header
+
+
+def read_header(path: str, **read_options) -> List[str]:
+    """The header cells of one file, without keeping or reading its rows.
+
+    Same opener, same limits and same repairs as :func:`read_table`, stopped at
+    the first row. A caller that has to know whether a column exists before it
+    starts work does not have to read the file twice to find out.
+    """
+
+    def stop(header: List[str]) -> None:
+        raise _HeaderOnly(header)
+
+    try:
+        header, _delimiter, _encoding, _repairs = _walk(
+            path, lambda line, values, repairs: None, on_header=stop, **read_options
+        )
+    except _HeaderOnly as signal:
+        return signal.header
+    return header
+
+
+def scan_rows(
+    path: str,
+    on_row,
+    on_header=None,
+    delimiter: Optional[str] = None,
+    encoding: Optional[str] = None,
+    max_bytes: int = MAX_BYTES,
+    max_rows: int = MAX_ROWS,
+    max_field_bytes: int = MAX_FIELD_BYTES,
+) -> Tuple[List[str], str, str, List[Repair]]:
+    """Walk one ledger file, handing each data row to ``on_row``.
+
+    The same scanner, repairs, limits and encoding detection as :func:`read_table`,
+    but the rows are not kept: each data row is passed to the callback as
+    ``(line, values, repairs)``, already repaired the way :func:`read_table`
+    repairs it, and then dropped. That is what lets the account partition walk a
+    file without holding it.
+
+    Returns the header cells, the delimiter, the encoding and the file repairs.
+    """
+
+    return _walk(
+        path,
+        on_row,
+        on_header=on_header,
+        delimiter=delimiter,
+        encoding=encoding,
+        max_bytes=max_bytes,
+        max_rows=max_rows,
+        max_field_bytes=max_field_bytes,
+    )
 
 
 def read_table(
@@ -597,160 +672,20 @@ def read_table(
     the row and field limits are enforced while scanning.
     """
 
-    file_path = Path(path)
-    if not file_path.exists():
-        raise InputError("%s: no such file" % path)
-    if file_path.is_dir():
-        raise InputError("%s: is a directory, not a ledger file" % path)
-    if not file_path.is_file():
-        raise InputError("%s: is not a regular file" % path)
-    try:
-        size = file_path.stat().st_size
-    except OSError as error:
-        raise InputError("%s: cannot be read (%s)" % (path, error.strerror))
-    if size > max_bytes:
-        raise InputError(
-            "%s: %d bytes is above the %d byte limit; raise it with --max-bytes"
-            % (path, size, max_bytes)
-        )
-    if size == 0:
-        raise InputError("%s: file is empty" % path)
-
-    file_repairs: List[Repair] = []
-    try:
-        handle = file_path.open("rb")
-    except OSError as error:
-        raise InputError("%s: cannot be read (%s)" % (path, error.strerror))
-
-    with handle:
-        try:
-            first = handle.read(PROBE_BYTES)
-        except OSError as error:
-            raise InputError("%s: cannot be read (%s)" % (path, error.strerror))
-        if not first.strip():
-            raise InputError("%s: file is empty" % path)
-
-        if encoding:
-            try:
-                decoder = codecs.getincrementaldecoder(encoding)()
-                text = decoder.decode(first)
-            except (LookupError, UnicodeDecodeError) as error:
-                raise InputError("%s: cannot decode as %s (%s)" % (path, encoding, error))
-            used_encoding = encoding
-        else:
-            try:
-                decoder = codecs.getincrementaldecoder("utf-8-sig")()
-                text = decoder.decode(first)
-                used_encoding = "utf-8"
-                if first.startswith(codecs.BOM_UTF8):
-                    file_repairs.append(Repair("bom", "stripped a UTF-8 byte order mark"))
-            except UnicodeDecodeError:
-                try:
-                    decoder = codecs.getincrementaldecoder("cp1252")()
-                    text = decoder.decode(first)
-                    used_encoding = "cp1252"
-                    file_repairs.append(
-                        Repair("encoding_cp1252", "file is not valid UTF-8; decoded as cp1252")
-                    )
-                except UnicodeDecodeError:
-                    decoder = codecs.getincrementaldecoder("utf-8")("replace")
-                    text = decoder.decode(first)
-                    used_encoding = "utf-8"
-                    file_repairs.append(
-                        Repair("encoding_replaced", "invalid byte sequences were replaced")
-                    )
-        text = text.replace("\ufeff", "")
-
-        detected = delimiter
-        mixed = False
-        if detected is None:
-            detected, mixed = detect_delimiter(text)
-        if mixed:
-            file_repairs.append(
-                Repair(
-                    "mixed_delimiters",
-                    "more than one delimiter splits this file consistently; "
-                    "read it as %s delimited" % delimiter_name(detected),
-                )
-            )
-
-        scanner = _Scanner(
-            "",
-            detected,
-            max_rows=max_rows,
-            max_field_bytes=max_field_bytes,
-            path=path,
-        )
-        scanner.feed(text)
-        total = len(first)
-        while True:
-            try:
-                chunk = handle.read(CHUNK_BYTES)
-            except OSError as error:
-                raise InputError("%s: cannot be read (%s)" % (path, error.strerror))
-            if not chunk:
-                break
-            total += len(chunk)
-            if total > max_bytes:
-                raise InputError(
-                    "%s: more than the %d byte limit; raise it with --max-bytes"
-                    % (path, max_bytes)
-                )
-            try:
-                scanner.feed(decoder.decode(chunk))
-            except UnicodeDecodeError as error:
-                raise InputError(
-                    "%s: bytes near offset %d are not valid %s (%s)"
-                    % (path, total - len(chunk) + error.start, used_encoding, error.reason)
-                )
-        try:
-            scanner.feed(decoder.decode(b"", True))
-        except UnicodeDecodeError as error:
-            raise InputError(
-                "%s: the file ends inside a %s character (%s)"
-                % (path, used_encoding, error.reason)
-            )
-
-    scanner._finish()
-    if scanner.crlf:
-        file_repairs.append(
-            Repair("crlf", "%d line ending(s) used CRLF" % scanner.crlf)
-        )
-    if scanner.cr_only:
-        file_repairs.append(
-            Repair("cr", "%d line ending(s) used a bare CR" % scanner.cr_only)
-        )
-    if scanner.blank:
-        file_repairs.append(
-            Repair("blank_line", "%d blank line(s) skipped" % scanner.blank)
-        )
-    if scanner.embedded_newlines:
-        file_repairs.append(
-            Repair(
-                "embedded_newline",
-                "%d line break(s) inside quoted fields were kept in the value"
-                % scanner.embedded_newlines,
-            )
-        )
-    if scanner.nul:
-        file_repairs.append(
-            Repair("nul_byte", "%d NUL byte(s) removed" % scanner.nul)
-        )
-    file_repairs.extend(scanner.repairs)
-
-    if not scanner.rows:
-        raise InputError("%s: no rows found after removing blank lines" % path)
-
-    header_cells, header_repairs = _normalise_header(scanner.rows[0][1])
-    file_repairs.extend(header_repairs)
-    width = len(header_cells)
-
     rows: List[RawRow] = []
-    for line, values in scanner.rows[1:]:
-        repaired, row_repairs = _repaired_row(line, values, width, detected)
-        rows.append(RawRow(line=line, values=repaired, repairs=row_repairs))
 
+    def collect(line: int, values: List[str], repairs: List[Repair]) -> None:
+        rows.append(RawRow(line=line, values=values, repairs=repairs))
 
+    header_cells, detected, used_encoding, file_repairs = _walk(
+        path,
+        collect,
+        delimiter=delimiter,
+        encoding=encoding,
+        max_bytes=max_bytes,
+        max_rows=max_rows,
+        max_field_bytes=max_field_bytes,
+    )
     return Table(
         path=path,
         header=header_cells,

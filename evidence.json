@@ -1,46 +1,46 @@
 {
   "run": {
     "date": "2026-12-20",
-    "window": "13:25 to 13:36 UTC",
+    "window": "14:14 to 14:25 UTC",
     "python": "3.10.12",
     "platform": "Linux-7.3.4-x86_64-with-glibc2.35",
-    "commit": "9e6a23452ddb1d568c197cc5ed751e2376c826fe",
+    "commit": "2c8a54729800aa5276b833e05b3d3a3c2c5c3cf8",
     "clean": true,
     "changed_files": [],
-    "tree_fingerprint": "a85716ab4c328c6e7a89504d9a28de7070b54603",
+    "tree_fingerprint": "67c7a23b2e8c49c7c737ddd29159001040fa25f1",
     "ci_workflow": "https://github.com/dannytungadi5/ledgerdiff/actions/workflows/verify.yml"
   },
   "tests": {
-    "discovered": 306,
-    "run": 306,
-    "passed": 306,
+    "discovered": 320,
+    "run": 320,
+    "passed": 320,
     "failed": 0,
     "errors": 0,
     "skipped": 0,
-    "seconds": 160.365,
-    "tail": "..................................................................................................................................................................................................................................................................................................................\n----------------------------------------------------------------------\nRan 306 tests in 160.365s\n\nOK"
+    "seconds": 151.37,
+    "tail": "................................................................................................................................................................................................................................................................................................................................\n----------------------------------------------------------------------\nRan 320 tests in 151.370s\n\nOK"
   },
   "verify": {
     "checks": 6,
     "passed": 6,
     "failed": 0,
-    "output": "LedgerDiff self verification 2026-12-20T13:33:59+00:00\n\n[pass] test suite               306 tests ran, 306 passed, 0 failed, 0 skipped\n[pass] example reconciliation   4 differences, exit code 1, reasons amount_outside_tolerance, duplicate_count_mismatch, only_in_a, only_in_b\n[pass] hostile input            exit code 3, no traceback: True\n[pass] README example output    the README example block matches this run line for line\n[pass] evidence vs this tree    commit 9e6a23452ddb is in this history and the tree fingerprint still matches (a85716ab4c32)\n[pass] docs vs evidence         README.md and RESULTS.md match evidence.json\n\nResult: 6/6 checks passed, 0 failed, 306 tests ran"
+    "output": "LedgerDiff self verification 2026-12-20T14:22:23+00:00\n\n[pass] test suite               320 tests ran, 320 passed, 0 failed, 0 skipped\n[pass] example reconciliation   4 differences, exit code 1, reasons amount_outside_tolerance, duplicate_count_mismatch, only_in_a, only_in_b\n[pass] hostile input            exit code 3, no traceback: True\n[pass] README example output    the README example block matches this run line for line\n[pass] evidence vs this tree    commit 2c8a54729800 is in this history and the tree fingerprint still matches (67c7a23b2e8c)\n[pass] docs vs evidence         README.md and RESULTS.md match evidence.json\n\nResult: 6/6 checks passed, 0 failed, 320 tests ran"
   },
   "fuzz": {
     "cases": 300,
     "corpus_files": 7,
     "crashes": 0,
     "timeouts": 0,
-    "seconds": 17.19,
-    "output": "seed: 11\ncorpus files: 7\ncases: 300\ncrashes: 0\ntimeouts: 0\nexit codes: 0 x6, 1 x45, 3 x249\nseconds: 17.190"
+    "seconds": 16.627,
+    "output": "seed: 11\ncorpus files: 7\ncases: 300\ncrashes: 0\ntimeouts: 0\nexit codes: 0 x6, 1 x45, 3 x249\nseconds: 16.627"
   },
   "benchmark": {
     "rows_a": 20000,
     "rows_b": 19626,
     "matched": 19626,
     "differences": 1197,
-    "seconds": 2.48,
-    "peak_memory_mib": 122.6,
-    "output": "seed: 7\nrows in a: 20000\nrows in b: 19626\nbytes in a: 635599\nbytes in b: 623712\nmatched rows: 19626\ndifferences: 1197\nnotes: 0\nseconds: 2.480\npeak memory MiB: 122.6\nexit code: 1"
+    "seconds": 2.355,
+    "peak_memory_mib": 123.0,
+    "output": "seed: 7\nrows in a: 20000\nrows in b: 19626\nbytes in a: 635599\nbytes in b: 623712\nmatched rows: 19626\ndifferences: 1197\nnotes: 0\nseconds: 2.355\npeak memory MiB: 123.0\nexit code: 1"
   }
 }
