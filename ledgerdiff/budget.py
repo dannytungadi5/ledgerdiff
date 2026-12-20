@@ -35,7 +35,11 @@ written as ``1/1/26`` - a two digit year on every row, so a per-row repair -
 peak at 634.8 to 635.1 MiB against an estimate of 634.1 MiB, 0.1 per cent
 below. The guard's risk on such a pair is a run that stops with exit 3, not one
 that reports a wrong answer. ``--ignore-memory-guard`` is how a user takes that
-decision back.
+decision back. That 0.1 per cent is one machine's measurement, not a property of
+the shape: the same rows peaked at 548.3 MiB in a CI job on Python 3.12 at 15:58
+UTC on 2026-12-20, where the estimate of 634.1 MiB sat above the peak. Which
+side of the peak a repaired pair falls on depends on the interpreter and the
+platform, which is the point of calling the row term a fit.
 
 ``LEDGERDIFF_AVAILABLE_BYTES`` states the memory this machine has when the
 platform cannot be asked, and lets the check itself be tested.
