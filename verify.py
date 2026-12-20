@@ -289,6 +289,24 @@ def _state(value) -> str:
     return value if value in ("pass", "fail", "skip") else "fail"
 
 
+def _skipped_names(result) -> list:
+    """The name of every skipped test, from a unittest result.
+
+    `result.skipped` holds a pair per skip: the test, and the reason. The test
+    is a TestCase with an `id()`, or a string for a skip raised in setUpClass,
+    and it is never a plain name. Joining the pairs directly raised a TypeError
+    on the first skip, which killed the whole verification with a traceback on
+    any machine where a test skips, such as a container running as root.
+    """
+
+    names = []
+    for entry in getattr(result, "skipped", ()):
+        test = entry[0] if isinstance(entry, (tuple, list)) and entry else entry
+        identifier = getattr(test, "id", None)
+        names.append(identifier() if callable(identifier) else str(test))
+    return names
+
+
 def main() -> int:
     started = datetime.now(timezone.utc).replace(microsecond=0)
     checks = []
@@ -296,7 +314,7 @@ def main() -> int:
     ran, passed, failed, skipped, result = _run_suite()
     reason = "%d tests ran, %d passed, %d failed, %d skipped" % (ran, passed, failed, skipped)
     if skipped:
-        reason += " (" + "; ".join(name for name, why in result.skipped) + ")"
+        reason += " (" + "; ".join(_skipped_names(result)) + ")"
     checks.append(("test suite", "pass" if failed == 0 else "fail", reason, True))
 
     ok, reason = _check_example()
