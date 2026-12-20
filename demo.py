@@ -45,7 +45,14 @@ RIGHT = (
 RUNS = [
     [],
     ["--account-column", "account"],
+    ["--explain-key", "TX-1002"],
 ]
+
+# The JSON report of this pair is about twenty kilobytes, which is not a page a
+# person reads. The demo prints its first lines and says how many it did not
+# print, and both numbers come from the run itself.
+JSON_RUN = ["--format", "json"]
+JSON_LINES = 30
 
 INTRO = """# One command demo
 
@@ -109,12 +116,30 @@ def build() -> str:
             parts.append("```")
             parts.append(completed.stdout.strip("\n"))
             parts.append("```\n")
+        completed = _run(JSON_RUN, root)
+        lines = completed.stdout.strip("\n").splitlines()
+        parts.append("```")
+        parts.append(
+            "python3 -m ledgerdiff --format json left.csv right.csv   # exit %d, first %d of %d lines"
+            % (completed.returncode, min(JSON_LINES, len(lines)), len(lines))
+        )
+        parts.append("```\n")
+        parts.append("```")
+        parts.extend(lines[:JSON_LINES])
+        if len(lines) > JSON_LINES:
+            parts.append("... %d more line(s) of the same report" % (len(lines) - JSON_LINES))
+        parts.append("```\n")
     parts.append(
         "The first run exits 1 because the two ledgers differ, which is the answer to the\n"
         "question rather than a failure of the command. The second run reads the same pair\n"
         "one account at a time and reports `account_missing_in_a` for `AC-3`, the account\n"
         "that has rows on the right and none on the left, instead of leaving those rows to\n"
-        "be counted one by one.\n"
+        "be counted one by one. The third asks what the run decided about one key and shows\n"
+        "the group, its id and the rows it holds, so a reader can go from a line of the\n"
+        "report to the decision behind it without running anything else. The fourth is the\n"
+        "same reconciliation as JSON, which is what a script reads: the summary carries the\n"
+        "exit code and the reason counts, and every finding and decision is an object with\n"
+        "its own id.\n"
     )
     return "\n".join(parts)
 
