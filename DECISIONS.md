@@ -761,8 +761,13 @@ not move. The benchmark peak measured 109.1 MiB before the flag existed and
 The rules, which are the whole design. Every code that appears is listed with
 its count, differences and notes alike. A code carries money when its findings
 carry an amount: the delta of `amount_outside_tolerance` or `within_tolerance`,
-the account delta of `balance_mismatch` or `balance_ok`, and the row's own
-amount for `only_in_a` and `only_in_b`. The total is the sum of absolute values,
+the account delta of `balance_mismatch` or `balance_ok`, the row's own amount
+for `only_in_a` and `only_in_b`, and the account total for
+`account_missing_in_a` and `account_missing_in_b`, whose rows are not listed one
+by one and whose money appears nowhere else in the report. A review found that
+last pair missing, which is why they are here: without them a run could print
+`not money` against an account that exists on one side only, and a reader could
+take the zero for no money missing. The total is the sum of absolute values,
 so a surplus and a shortfall of the same size do not cancel: the question is how
 much money is in dispute, not which way it moved. `not_summed` counts money-code
 findings that carry no amount, and in this build it is always zero: a row whose
@@ -770,10 +775,16 @@ amount cannot be read is reported under its own code, `unparseable_amount`,
 which is not a money code, so nothing is ever summed from a value that was not
 read. The field is a guard for a future finding that carries money without an
 amount, not a number a reader will see. Measured on the 201 fixtures: 1,838
-findings, none of them a money code without an amount. The sums run in a 200-digit
-context, wide enough for the tool's whole exact domain, so a total is exact.
-With `--no-notes` the notes are hidden, so they are left out of the block too,
-and the block always covers exactly the findings the report shows.
+findings, none of them a money code without an amount. The per-code sums and the headline both run in a 200-digit
+context of their own rather than the caller's, so the headline cannot round
+differently from the rows it adds; a test recomputes the headline with integer
+arithmetic under a six-digit caller context and requires the same digits.
+The block covers every finding in the run, notes included, whatever the report
+above it prints: `--no-notes` and `--max-findings` change what is shown, not
+what is summarized, and the header says how many findings it covered, so a
+truncated text report and its JSON twin always agree. It also prints, and the
+JSON carries as `note`, that the total adds absolute amounts, that money counted
+under two codes is counted twice, and that it is not the money in dispute.
 
 **The five limits, none of them softened.** It does not net a difference against
 its counterpart, so a +90 on one row and a -90 on another read as 180 in

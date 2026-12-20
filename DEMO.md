@@ -178,7 +178,7 @@ chosen pairing:
 ```
 
 ```
-python3 -m ledgerdiff --format json left.csv right.csv   # exit 1, first 30 of 366 lines
+python3 -m ledgerdiff --format json left.csv right.csv   # exit 1, first 30 of 368 lines
 ```
 
 ```
@@ -212,7 +212,7 @@ python3 -m ledgerdiff --format json left.csv right.csv   # exit 1, first 30 of 3
         "not_summed": 0
       },
       {
-... 336 more line(s) of the same report
+... 338 more line(s) of the same report
 ```
 
 The first run exits 1 because the two ledgers differ, which is the answer to the
