@@ -508,14 +508,21 @@ def terms(
             WHOLE_FILE_PER_BYTE,
             WHOLE_FILE_CELL_BYTES,
         )
-    if partitioned and largest_cells is not None:
-        cells = largest_cells
-    else:
+    if in_memory:
+        # Nothing is streamed on this path: every account's part is held at
+        # once, so the part is not the quantity to charge. The coefficients
+        # below were fitted on whole inputs and are charged on whole inputs.
         cells = total_cells
-    if partitioned and largest_bytes is not None:
-        charged_bytes = largest_bytes
-    else:
         charged_bytes = total_bytes
+    else:
+        if partitioned and largest_cells is not None:
+            cells = largest_cells
+        else:
+            cells = total_cells
+        if partitioned and largest_bytes is not None:
+            charged_bytes = largest_bytes
+        else:
+            charged_bytes = total_bytes
     rows_term = per_row * max(total_rows, 0)
     bytes_term = int(per_byte * max(charged_bytes, 0))
     cells_term = per_cell * max(cells, 0)
@@ -684,7 +691,19 @@ def check_without_spool(
         return None
     return (
         "the run's scratch file could not be opened on this machine, so the report "
-        "would be held in memory instead, which this pair needs about %s for, "
-        "against %s free here. Point TMPDIR at a directory with room, or pass "
-        "--ignore-memory-guard to run it anyway" % (_size(estimate), _size(available))
+        "would be held in memory instead. That path is estimated at %s: the %s "
+        "floor, plus %d bytes per row for %s, plus %.2f times the bytes for %s, plus "
+        "%d bytes per cell for %s, against %s free here. Point TMPDIR at a directory "
+        "with room, or pass --ignore-memory-guard to run it anyway"
+        % (
+            _size(estimate),
+            _size(measured["floor"]),
+            measured["per_row"],
+            _size(measured["rows"]),
+            measured["per_byte"],
+            _size(measured["bytes"]),
+            measured["per_cell"],
+            _size(measured["cells"]),
+            _size(available),
+        )
     )

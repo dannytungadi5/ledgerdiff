@@ -457,3 +457,63 @@ class ThePartitionedByteTermIsChargedOnThePart(unittest.TestCase):
         # 5,000 bytes and AC-0's does not, so the part charged is AC-1's.
         self.assertEqual(cells, 10)
         self.assertEqual(part_bytes, 2 * (len("K2,AC-1,1,2026-01-01,") + 5000 + 1))
+
+
+class TheFallbackChargesTheWholeInput(unittest.TestCase):
+    """The in-memory path holds every part, so it is charged on the whole input.
+
+    The largest-part figures belong to the spooled partitioned path, where one
+    account is in memory at a time. Charging them on the fallback path would
+    understate a run with many accounts, so the two paths are pinned apart here.
+    """
+
+    def test_the_two_paths_charge_different_quantities(self) -> None:
+        from ledgerdiff import budget
+
+        spooled = budget.terms(
+            10_000_000, 400, True, total_cells=40_000,
+            largest_cells=1_000, largest_bytes=250_000,
+        )
+        fallback = budget.terms(
+            10_000_000, 400, True, total_cells=40_000,
+            largest_cells=1_000, largest_bytes=250_000, in_memory=True,
+        )
+        self.assertEqual(spooled["cells_count"], 1_000)
+        self.assertEqual(spooled["bytes_count"], 250_000)
+        self.assertEqual(fallback["cells_count"], 40_000)
+        self.assertEqual(fallback["bytes_count"], 10_000_000)
+        self.assertGreater(fallback["estimate"], spooled["estimate"])
+        # And the public entry points agree with those two readings.
+        self.assertEqual(
+            fallback["estimate"],
+            budget.estimate_without_spool(
+                10_000_000, 400, True, 40_000, largest_cells=1_000, largest_bytes=250_000
+            ),
+        )
+        self.assertEqual(
+            spooled["estimate"],
+            budget.estimate_peak_bytes(
+                10_000_000, 400, True, 40_000, largest_cells=1_000, largest_bytes=250_000
+            ),
+        )
+
+    def test_the_fallback_message_shows_its_terms(self) -> None:
+        from ledgerdiff import budget
+
+        message = budget.check_without_spool(
+            10_000_000, 400, True, available=1, total_cells=40_000,
+            largest_cells=1_000, largest_bytes=250_000,
+        )
+        measured = budget.terms(
+            10_000_000, 400, True, 40_000, 1_000, in_memory=True, largest_bytes=250_000
+        )
+        for key in ("floor", "rows", "bytes", "cells"):
+            self.assertIn(budget._size(measured[key]), message)
+        self.assertIn(budget._size(measured["estimate"]), message)
+        self.assertEqual(
+            measured["floor"]
+            + measured["rows"]
+            + measured["bytes"]
+            + measured["cells"],
+            measured["estimate"],
+        )
