@@ -26,6 +26,15 @@ class Finding:
     line_b: Optional[int] = None
     detail: Dict[str, str] = field(default_factory=dict)
 
+UNREADABLE_CODES = ("unparseable_amount", "unparseable_date")
+
+
+def has_unreadable_values(findings) -> bool:
+    """True when a row carried a value the tool could not convert at all."""
+
+    return any(finding.code in UNREADABLE_CODES for finding in findings)
+
+
 def _problem_message(problem: str) -> str:
     if problem == "missing_account":
         return "row has an empty account value"
@@ -244,19 +253,7 @@ def _classify(
     findings: List[Finding] = []
     account = left.account or right.account
 
-    if left.amount is None or right.amount is None:
-        findings.append(
-            Finding(
-                code="missing_amount",
-                severity="difference",
-                key=key_text,
-                message="one side has no amount",
-                line_a=left.line,
-                line_b=right.line,
-                detail={"line_a": str(left.line), "line_b": str(right.line)},
-            )
-        )
-    else:
+    if left.amount is not None and right.amount is not None:
         within, delta, limit = config.tolerance.within(left.amount, right.amount)
         detail = {
             "amount_a": format_decimal(left.amount),

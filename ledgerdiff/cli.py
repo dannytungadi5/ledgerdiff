@@ -10,6 +10,7 @@ from typing import List, Optional, Sequence
 
 from . import __version__
 from .csvio import read_table
+from .findings import has_unreadable_values
 from .matching import (
     MatchConfig,
     Tolerance,
@@ -156,6 +157,18 @@ def build_parser() -> argparse.ArgumentParser:
         help="force the CSV delimiter for both files (comma, semicolon, tab, pipe)",
     )
     parser.add_argument(
+        "--max-bytes",
+        type=int,
+        default=64 * 1024 * 1024,
+        help="refuse an input file larger than this many bytes (default: 67108864)",
+    )
+    parser.add_argument(
+        "--max-rows",
+        type=int,
+        default=1000000,
+        help="refuse an input file with more data rows than this (default: 1000000)",
+    )
+    parser.add_argument(
         "--encoding",
         default=None,
         help="force a file encoding for both files (default: detect per file)",
@@ -175,7 +188,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--explain-key",
         default=None,
-        help="print how one key was paired and exit, without a reconciliation report",
+        help="print how one key was paired and exit: 0 when the key was found, 3 when it was not; this mode does not signal differences",
     )
     parser.add_argument(
         "--no-notes",
@@ -253,6 +266,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         config = _config_from_args(args)
         if args.max_findings < 0:
             raise UsageError("--max-findings cannot be negative")
+        if args.max_bytes <= 0 or args.max_rows <= 0:
+            raise UsageError("--max-bytes and --max-rows must be positive")
         delimiter = _delimiter_option(args.delimiter)
         left_path = Path(args.left)
         right_path = Path(args.right)
@@ -273,6 +288,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 config,
                 decimal_separator=args.decimal_separator,
                 thousands_separator=args.thousands_separator,
+                delimiter=delimiter,
+                encoding=args.encoding,
             )
             right = prepare_directory(
                 args.right,
@@ -280,17 +297,31 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 config,
                 decimal_separator=args.decimal_separator,
                 thousands_separator=args.thousands_separator,
+                delimiter=delimiter,
+                encoding=args.encoding,
             )
         else:
             left = prepare_table(
-                read_table(args.left, delimiter=delimiter, encoding=args.encoding),
+                read_table(
+                    args.left,
+                    delimiter=delimiter,
+                    encoding=args.encoding,
+                    max_bytes=args.max_bytes,
+                    max_rows=args.max_rows,
+                ),
                 "a",
                 config,
                 decimal_separator=args.decimal_separator,
                 thousands_separator=args.thousands_separator,
             )
             right = prepare_table(
-                read_table(args.right, delimiter=delimiter, encoding=args.encoding),
+                read_table(
+                    args.right,
+                    delimiter=delimiter,
+                    encoding=args.encoding,
+                    max_bytes=args.max_bytes,
+                    max_rows=args.max_rows,
+                ),
                 "b",
                 config,
                 decimal_separator=args.decimal_separator,
@@ -327,8 +358,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         sys.stderr.write("ledgerdiff: %s\n" % error.message)
         return EXIT_INPUT
     except BrokenPipeError:  # pragma: no cover - only when piping into head
-        return EXIT_OK
+        sys.stderr.write("ledgerdiff: the report could not be written to the output stream\n")
+        return EXIT_INPUT
 
+    if has_unreadable_values(result.findings):
+        return EXIT_INPUT
     return EXIT_DIFFERENCES if result.differences else EXIT_OK
 
 

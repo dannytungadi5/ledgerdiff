@@ -26,7 +26,7 @@ from .findings import (
     _field_order_findings,
     _problem_message,
 )
-from .model import format_decimal
+from .model import format_decimal, normalize_header
 from .records import (
     Prepared,
     Record,
@@ -103,6 +103,8 @@ class MatchResult:
     matched: int = 0
     findings: List[Finding] = field(default_factory=list)
     stats: Dict[str, int] = field(default_factory=dict)
+    compared_columns: List[str] = field(default_factory=list)
+    ignored_columns: List[str] = field(default_factory=list)
 
     @property
     def differences(self) -> List[Finding]:
@@ -111,6 +113,72 @@ class MatchResult:
     @property
     def notes(self) -> List[Finding]:
         return [finding for finding in self.findings if finding.severity == "note"]
+
+def _headers(prepared: Prepared) -> List[str]:
+    if prepared.parts:
+        seen: List[str] = []
+        for part in prepared.parts:
+            for column in part.table.header:
+                if column not in seen:
+                    seen.append(column)
+        return seen
+    return list(prepared.table.header)
+
+
+def _harmonise_columns(
+    left: Prepared, right: Prepared, config: MatchConfig
+) -> Tuple[List[str], List[Finding], List[str]]:
+    """Work out which columns can be compared across both sides."""
+
+    left_headers = _headers(left)
+    right_headers = _headers(right)
+    reserved = {normalize_header(name) for name in config.key_columns}
+    reserved |= {normalize_header(config.amount_column), normalize_header(config.date_column)}
+
+    if config.compare_all:
+        wanted: List[str] = []
+        for column in left_headers + right_headers:
+            if normalize_header(column) in reserved or column in wanted:
+                continue
+            wanted.append(column)
+    else:
+        wanted = list(config.compare_columns)
+
+    compared: List[str] = []
+    findings: List[Finding] = []
+    for column in wanted:
+        in_left = column in left_headers
+        in_right = column in right_headers
+        if in_left and in_right:
+            compared.append(column)
+            continue
+        code = "column_missing_in_b" if in_left else "column_missing_in_a"
+        side = "a" if in_left else "b"
+        findings.append(
+            Finding(
+                code=code,
+                severity="difference",
+                key=column,
+                message="column %r exists in %s but not on the other side, so it cannot be compared"
+                % (column, side),
+                detail={"column": column, "side": side},
+            )
+        )
+
+    flagged = {finding.detail["column"] for finding in findings}
+    ignored = [
+        column
+        for column in left_headers + right_headers
+        if normalize_header(column) not in reserved
+        and column not in compared
+        and column not in flagged
+    ]
+    unique_ignored: List[str] = []
+    for column in ignored:
+        if column not in unique_ignored:
+            unique_ignored.append(column)
+    return compared, findings, unique_ignored
+
 
 def _pair_cost(left: Record, right: Record, config: MatchConfig) -> Tuple[Decimal, ...]:
     amount_bad = Decimal(1)
@@ -272,6 +340,13 @@ def match(left: Prepared, right: Prepared, config: MatchConfig) -> MatchResult:
     clean_left = [record for record in left.records if not record.problems]
     clean_right = [record for record in right.records if not record.problems]
 
+    compared_columns, schema_findings, ignored_columns = _harmonise_columns(left, right, config)
+    result.compared_columns = compared_columns
+    result.ignored_columns = ignored_columns
+    for finding in schema_findings:
+        result.findings.append(finding)
+        stats[finding.code] += 1
+
     presence, missing_in_b, missing_in_a = _account_presence_findings(left, right)
     for finding in presence:
         result.findings.append(finding)
@@ -316,7 +391,7 @@ def match(left: Prepared, right: Prepared, config: MatchConfig) -> MatchResult:
                 result.matched += 1
                 stats["identical_pairs"] += 1
                 for finding in _classify(
-                    rows[index], other[index], key_text, config, left.compare_columns
+                    rows[index], other[index], key_text, config, compared_columns
                 ):
                     result.findings.append(finding)
                     stats[finding.code] += 1
@@ -372,7 +447,7 @@ def match(left: Prepared, right: Prepared, config: MatchConfig) -> MatchResult:
             result.matched += 1
             stats["paired"] += 1
             for finding in _classify(
-                left_record, right_record, key_text, config, left.compare_columns
+                left_record, right_record, key_text, config, compared_columns
             ):
                 result.findings.append(finding)
                 stats[finding.code] += 1

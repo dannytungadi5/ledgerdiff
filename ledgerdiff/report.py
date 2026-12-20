@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+import unicodedata
 from typing import Dict, List, Sequence
 
 from . import __version__
+from .findings import has_unreadable_values
 from .matching import Finding, MatchConfig, MatchResult, Prepared
 
 
@@ -18,9 +20,10 @@ def _repair_summary(prepared: Prepared) -> str:
 
 def _file_lines(prepared: Prepared, label: str) -> List[str]:
     if prepared.parts:
+        total_rows = sum(len(part.table.rows) for part in prepared.parts)
         lines = [
-            "  %s: %s, %d account file(s)"
-            % (label, prepared.source or prepared.table.path, len(prepared.parts))
+            "  %s: %s, %d account file(s), %d rows in total"
+            % (label, _safe(prepared.source or prepared.table.path), len(prepared.parts), total_rows)
         ]
         for part in prepared.parts[:10]:
             name = part.table.path.rsplit("/", 1)[-1]
@@ -36,7 +39,7 @@ def _file_lines(prepared: Prepared, label: str) -> List[str]:
         return lines
     table = prepared.table
     lines = [
-        "  %s: %s" % (label, table.path),
+        "  %s: %s" % (label, _safe(table.path)),
         "    rows: %d" % len(table.rows),
         "    delimiter: %r, encoding: %s" % (table.delimiter, table.encoding),
         "    numbers: %s" % prepared.number_format.describe(),
@@ -59,6 +62,8 @@ def _safe(text: str) -> str:
             out.append(" ")
         elif ord(char) < 32 or ord(char) == 127:
             out.append("\\x%02x" % ord(char))
+        elif unicodedata.category(char) in ("Cf", "Co", "Cs"):
+            out.append("\\u%04x" % ord(char))
         else:
             out.append(char)
     return "".join(out)
@@ -143,6 +148,14 @@ def render_text(
     )
     lines.append("tolerance: %s" % config.tolerance.describe())
     lines.append("date comparison: %s granularity" % config.date_granularity)
+    lines.append(
+        "compared columns: %s"
+        % (", ".join(result.compared_columns) if result.compared_columns else "none beyond key, amount and date")
+    )
+    lines.append(
+        "not compared: %s"
+        % (", ".join(result.ignored_columns) if result.ignored_columns else "none")
+    )
     lines.append("")
     lines.append("Files")
     lines.extend(_file_lines(left, "a"))
@@ -160,7 +173,7 @@ def render_text(
         lines.extend(_finding_lines(shown_notes, "-"))
         if len(notes) > len(shown_notes):
             lines.append("  ... %d more note(s) not shown" % (len(notes) - len(shown_notes)))
-    exit_code = 1 if differences else 0
+    exit_code = _exit_code(result)
     lines.append("")
     lines.append(
         "Summary: %d row(s) matched, %d difference(s), %d note(s), exit code %d"
@@ -178,6 +191,12 @@ def _finding_dict(finding: Finding) -> Dict[str, object]:
         "message": finding.message,
         "detail": finding.detail,
     }
+
+
+def _exit_code(result: MatchResult) -> int:
+    if has_unreadable_values(result.findings):
+        return 3
+    return 1 if result.differences else 0
 
 
 def render_json(
@@ -209,8 +228,10 @@ def render_json(
         },
         "files": {
             "a": {
-                "path": left.table.path,
-                "rows": len(left.table.rows),
+                "path": left.source or left.table.path,
+                "rows": sum(len(part.table.rows) for part in left.parts)
+                if left.parts
+                else len(left.table.rows),
                 "delimiter": left.table.delimiter,
                 "encoding": left.table.encoding,
                 "number_format": {
@@ -220,10 +241,20 @@ def render_json(
                 "date_order": left.date_order.order,
                 "date_order_confident": left.date_order.confident,
                 "repairs": left.table.repair_counts(),
+                "parts": [
+                    {
+                        "path": part.table.path,
+                        "rows": len(part.table.rows),
+                        "repairs": part.table.repair_counts(),
+                    }
+                    for part in left.parts
+                ],
             },
             "b": {
-                "path": right.table.path,
-                "rows": len(right.table.rows),
+                "path": right.source or right.table.path,
+                "rows": sum(len(part.table.rows) for part in right.parts)
+                if right.parts
+                else len(right.table.rows),
                 "delimiter": right.table.delimiter,
                 "encoding": right.table.encoding,
                 "number_format": {
@@ -233,14 +264,33 @@ def render_json(
                 "date_order": right.date_order.order,
                 "date_order_confident": right.date_order.confident,
                 "repairs": right.table.repair_counts(),
+                "parts": [
+                    {
+                        "path": part.table.path,
+                        "rows": len(part.table.rows),
+                        "repairs": part.table.repair_counts(),
+                    }
+                    for part in right.parts
+                ],
             },
         },
         "summary": {
             "matched": result.matched,
             "differences": len(differences),
             "notes": len(result.notes),
-            "exit_code": 1 if differences else 0,
-            "codes": result.stats,
+            "exit_code": _exit_code(result),
+            "codes": {
+                code: count
+                for code, count in result.stats.items()
+                if code not in ("paired", "identical_pairs")
+            },
+            "counters": {
+                code: count
+                for code, count in result.stats.items()
+                if code in ("paired", "identical_pairs")
+            },
+            "compared_columns": list(result.compared_columns),
+            "ignored_columns": list(result.ignored_columns),
         },
         "differences": [_finding_dict(finding) for finding in differences],
         "notes": [_finding_dict(finding) for finding in result.notes],

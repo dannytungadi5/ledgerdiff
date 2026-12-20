@@ -308,10 +308,18 @@ def _resplit_mixed_row(
     return None
 
 
+MAX_BYTES = 64 * 1024 * 1024
+MAX_ROWS = 1000000
+MAX_FIELD_BYTES = 1024 * 1024
+
+
 def read_table(
     path: str,
     delimiter: Optional[str] = None,
     encoding: Optional[str] = None,
+    max_bytes: int = MAX_BYTES,
+    max_rows: int = MAX_ROWS,
+    max_field_bytes: int = MAX_FIELD_BYTES,
 ) -> Table:
     """Read one ledger file, repairing what can be repaired."""
 
@@ -320,6 +328,17 @@ def read_table(
         raise InputError("%s: no such file" % path)
     if file_path.is_dir():
         raise InputError("%s: is a directory, not a ledger file" % path)
+    if not file_path.is_file():
+        raise InputError("%s: is not a regular file" % path)
+    try:
+        size = file_path.stat().st_size
+    except OSError as error:
+        raise InputError("%s: cannot be read (%s)" % (path, error.strerror))
+    if size > max_bytes:
+        raise InputError(
+            "%s: %d bytes is above the %d byte limit; raise it with --max-bytes"
+            % (path, size, max_bytes)
+        )
     try:
         raw = file_path.read_bytes()
     except OSError as error:
@@ -380,6 +399,19 @@ def read_table(
 
     if not scanner.rows:
         raise InputError("%s: no rows found after removing blank lines" % path)
+
+    if len(scanner.rows) - 1 > max_rows:
+        raise InputError(
+            "%s: %d data rows is above the %d row limit; raise it with --max-rows"
+            % (path, len(scanner.rows) - 1, max_rows)
+        )
+    for _line, values in scanner.rows:
+        for value in values:
+            if len(value.encode("utf-8", "ignore")) > max_field_bytes:
+                raise InputError(
+                    "%s: a field on line %d is above the %d byte field limit"
+                    % (path, _line, max_field_bytes)
+                )
 
     header_cells, header_repairs = _normalise_header(scanner.rows[0][1])
     file_repairs.extend(header_repairs)
