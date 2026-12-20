@@ -453,6 +453,20 @@ class DateOffsets(unittest.TestCase):
                 self.assertIn("unparseable_date", out)
                 self.assertNotIn("Traceback", err)
 
+    def test_impossible_offset_is_refused_on_the_numeric_path_too(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for offset in ("+2500", "-2400"):
+                left = _write(
+                    root / "a.csv",
+                    "id,date,amount\nA1,01/02/2026 10:00:00 %s,10\n" % offset,
+                )
+                right = _write(root / "b.csv", "id,date,amount\nA1,02/01/2026,10\n")
+                code, out, err = _run([str(left), str(right)])
+                self.assertEqual(code, 3, offset)
+                self.assertIn("unparseable_date", out)
+                self.assertNotIn("Traceback", err)
+
     def test_real_offset_still_compares(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -224,6 +225,23 @@ class SettingsFile(unittest.TestCase):
             code, _, err = _run([str(left), str(right), "--config-file", str(settings)])
             self.assertEqual(code, 2)
             self.assertIn("not valid JSON", err)
+
+    @unittest.skipIf(os.geteuid() == 0, "root can write anywhere")
+    def test_a_settings_file_that_cannot_be_written_is_an_output_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            left, right = self._files(root)
+            blocked = root / "blocked"
+            blocked.mkdir()
+            os.chmod(blocked, 0o500)
+            try:
+                code, _, err = _run(
+                    [str(left), str(right), "--write-config", str(blocked / "s.json")]
+                )
+            finally:
+                os.chmod(blocked, 0o700)
+            self.assertEqual(code, 4)
+            self.assertIn("could not be written", err)
 
     def test_missing_settings_file_is_refused(self):
         with tempfile.TemporaryDirectory() as tmp:

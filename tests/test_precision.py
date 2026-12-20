@@ -8,12 +8,18 @@ a fingerprint is rounded anywhere, these tests disagree with it.
 from __future__ import annotations
 
 import random
+import threading
 import unittest
-from decimal import Decimal
+from decimal import ROUND_DOWN, Decimal, getcontext, localcontext
 from fractions import Fraction
 
 from ledgerdiff.matching import Tolerance
-from ledgerdiff.model import DECIMAL_CONTEXT, canonical_decimal, format_decimal
+from ledgerdiff.model import (
+    DECIMAL_CONTEXT,
+    canonical_decimal,
+    decimal_policy,
+    format_decimal,
+)
 from ledgerdiff.numbers import parse_amount
 
 
@@ -65,9 +71,57 @@ class Totals(unittest.TestCase):
         for _ in range(200):
             text = "%d.%02d" % (rng.randrange(1, 10**28), rng.randrange(0, 100))
             amounts.append(parse_amount(text).value)
-        total = sum(amounts, Decimal(0))
+        with decimal_policy():
+            total = sum(amounts, Decimal(0))
         exact = sum((Fraction(amount) for amount in amounts), Fraction(0))
         self.assertEqual(Fraction(Decimal(format_decimal(total))), exact)
+
+
+class HostileCallerContext(unittest.TestCase):
+    """Another library's decimal context must not change a result."""
+
+    def test_a_narrow_caller_context_changes_nothing(self):
+        a = parse_amount("123456789012345678901234567890.12").value
+        b = parse_amount("123456789012345678901234567890.13").value
+        with decimal_policy():
+            expected = Tolerance().within(a, b)
+        with localcontext() as caller:
+            caller.prec = 5
+            caller.rounding = ROUND_DOWN
+            self.assertEqual(Tolerance().within(a, b), expected)
+            self.assertEqual(getcontext().prec, 5)
+        self.assertEqual(Tolerance().within(a, b), expected)
+
+    def test_threads_with_different_contexts_agree(self):
+        a = parse_amount("987654321098765432109876543210.98").value
+        b = parse_amount("987654321098765432109876543211.01").value
+        relative = Tolerance(relative_percent=Decimal("0.5"), relative_cap=Decimal("10"))
+        with decimal_policy():
+            expected = relative.within(a, b)
+        results = []
+        errors = []
+
+        def worker(precision):
+            try:
+                with localcontext() as context:
+                    context.prec = precision
+                    context.rounding = ROUND_DOWN
+                    results.append(relative.within(a, b))
+            except Exception as error:  # pragma: no cover - surfaced below
+                errors.append(error)
+
+        threads = [
+            threading.Thread(target=worker, args=(precision,))
+            for precision in (3, 9, 28, 60)
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual(errors, [])
+        self.assertEqual(len(results), 4)
+        for result in results:
+            self.assertEqual(result, expected)
 
 
 class Fingerprints(unittest.TestCase):
