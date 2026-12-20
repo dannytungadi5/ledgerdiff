@@ -30,7 +30,7 @@ python3 -m unittest discover -s tests -t .
 
 <!-- evidence:tests:start -->
 
-252 tests, about 15 seconds.
+261 tests, about 21 seconds.
 
 <!-- evidence:tests:end -->
 
@@ -56,12 +56,12 @@ What that does not prove, stated plainly. The fingerprint proves the covered con
 
 | Item | Command | What the last run measured |
 | ---- | ------- | -------------------------- |
-| Test suite | `python3 -m unittest discover -s tests -t .` | 252 discovered, 252 ran, 252 passed, 0 failed, 0 errors, 0 skipped, 14.948 s |
-| Self verification | `python3 verify.py` | 6/6 checks passed, 0 failed, 252 tests ran |
-| Benchmark | `python3 benchmark.py` | 20000 rows against 19626 rows, 1197 differences, 2.600 s, peak memory 123.1 MiB |
-| Fuzz run | `python3 fuzz.py --cases 300` | 300 cases from 7 corpus files, 0 crashes, 0 timeouts, 19.013 s |
+| Test suite | `python3 -m unittest discover -s tests -t .` | 261 discovered, 261 ran, 261 passed, 0 failed, 0 errors, 0 skipped, 20.950 s |
+| Self verification | `python3 verify.py` | 6/6 checks passed, 0 failed, 261 tests ran |
+| Benchmark | `python3 benchmark.py` | 20000 rows against 19626 rows, 1197 differences, 2.307 s, peak memory 122.6 MiB |
+| Fuzz run | `python3 fuzz.py --cases 300` | 300 cases from 7 corpus files, 0 crashes, 0 timeouts, 16.077 s |
 
-Measured on 2026-12-20, 08:47 to 08:49 UTC, Python 3.10.12, on the tree with fingerprint `cc7535aa2aafe1cc7595ab09cd0b1901f97b90f7`, taken from commit `091cb5101825` with 26 file(s) changed on top of it, which are the files this page was published with.
+Measured on 2026-12-20, 09:31 to 09:33 UTC, Python 3.10.12, on the tree with fingerprint `dd1ed393c64c8abc1f2becc2362ff9f84e24107e`, taken from commit `ca2eef2af045` with 3 file(s) changed on top of it, which are the files this page was published with.
 
 <!-- evidence:table:end -->
 
@@ -317,38 +317,38 @@ Files
     repairs: none
 
 Differences: 4
-   1. amount_outside_tolerance   key=TX-1002  decision=d36e78f8d  (a line 3 b line 3)
+   1. amount_outside_tolerance   key=TX-1002  decision=d24f36b50  (a line 3 b line 3)
       amounts differ by 0.05, outside the 0 tolerance
       amount_a=340.50 amount_b=340.55 delta=0.05 tolerance=0
-   2. only_in_a                  key=TX-1003  decision=dce85c54b  (a line 4)
+   2. only_in_a                  key=TX-1003  decision=dceeb846b  (a line 4)
       present only in examples/ledger_a.csv
       account= amount=90.00 date=2026-01-04
-   3. duplicate_count_mismatch   key=TX-1006  decision=dbf984aac
+   3. duplicate_count_mismatch   key=TX-1006  decision=d1d0bc09a
       identical rows appear 2 time(s) in examples/ledger_a.csv but 1 time(s) in examples/ledger_b.csv
       count_a=2 count_b=1
-   4. only_in_b                  key=TX-1004  decision=d1df62a48  (b line 4)
+   4. only_in_b                  key=TX-1004  decision=d54bfe9ef  (b line 4)
       present only in examples/ledger_b.csv
       account= amount=90.00 date=2026-01-04
 
 Notes: 1
-   1. day_precision              key=TX-1007  decision=de1242ffe  (a line 8 b line 7)
+   1. day_precision              key=TX-1007  decision=de611b0f7  (a line 8 b line 7)
       one side is a date and the other a timestamp; compared on the UTC day
       date_a=2026-01-07 date_b=2026-01-07T09:00:00+07:00
 
 Decisions: 7
-  ddd797089  key=TX-1001  paired=1 identical=1 only_in_a=0 only_in_b=0
+  d0f00b8d2  key=TX-1001  paired=1 identical=1 only_in_a=0 only_in_b=0
     a line 2    <-> b line 2     identical
-  d36e78f8d  key=TX-1002  paired=1 identical=0 only_in_a=0 only_in_b=0
+  d24f36b50  key=TX-1002  paired=1 identical=0 only_in_a=0 only_in_b=0
     a line 3    <-> b line 3   
-  dce85c54b  key=TX-1003  paired=0 identical=0 only_in_a=1 only_in_b=0
+  dceeb846b  key=TX-1003  paired=0 identical=0 only_in_a=1 only_in_b=0
     a line 4    only in a
-  dc4d9c207  key=TX-1005  paired=1 identical=1 only_in_a=0 only_in_b=0
+  d8366bf07  key=TX-1005  paired=1 identical=1 only_in_a=0 only_in_b=0
     a line 5    <-> b line 5     identical
-  dbf984aac  key=TX-1006  paired=1 identical=1 only_in_a=0 only_in_b=0
+  d1d0bc09a  key=TX-1006  paired=1 identical=1 only_in_a=0 only_in_b=0
     a line 6    <-> b line 6     identical
-  de1242ffe  key=TX-1007  paired=1 identical=1 only_in_a=0 only_in_b=0
+  de611b0f7  key=TX-1007  paired=1 identical=1 only_in_a=0 only_in_b=0
     a line 8    <-> b line 7     identical
-  d1df62a48  key=TX-1004  paired=0 identical=0 only_in_a=0 only_in_b=1
+  d54bfe9ef  key=TX-1004  paired=0 identical=0 only_in_a=0 only_in_b=1
     b line 4    only in b
 
 Summary: 5 row(s) matched, 4 difference(s), 1 note(s), exit code 1
