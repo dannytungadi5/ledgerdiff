@@ -1,0 +1,114 @@
+"""Shared data structures and error types."""
+
+from __future__ import annotations
+
+import unicodedata
+from dataclasses import dataclass, field
+from decimal import Decimal
+from typing import Dict, List, Optional
+
+
+class LedgerDiffError(Exception):
+    """Base class for failures that end the run with a documented exit code."""
+
+    exit_code = 1
+
+    def __init__(self, message: str, detail: Optional[str] = None) -> None:
+        super().__init__(message)
+        self.message = message
+        self.detail = detail
+
+
+class UsageError(LedgerDiffError):
+    """The command line asked for something that cannot be honoured."""
+
+    exit_code = 2
+
+
+class InputError(LedgerDiffError):
+    """A file could not be read as a ledger at all."""
+
+    exit_code = 3
+
+
+@dataclass(frozen=True)
+class Repair:
+    """One thing the reader changed to make sense of the input."""
+
+    code: str
+    message: str
+    line: Optional[int] = None
+
+
+def normalize_header(name: str) -> str:
+    """Canonical form used to match column names across files and flags."""
+
+    text = unicodedata.normalize("NFKD", name or "")
+    text = "".join(ch for ch in text if not unicodedata.combining(ch))
+    text = text.replace("\ufeff", "").strip().lower()
+    cleaned = []
+    for ch in text:
+        if ch.isalnum():
+            cleaned.append(ch)
+        elif cleaned and cleaned[-1] != "_":
+            cleaned.append("_")
+    return "".join(cleaned).strip("_")
+
+
+def format_decimal(value: Optional[Decimal]) -> str:
+    """Render a Decimal without exponent notation, keeping its scale."""
+
+    if value is None:
+        return ""
+    return format(value, "f")
+
+
+def canonical_decimal(value: Optional[Decimal]) -> str:
+    """Render a Decimal in a form that ignores trailing zeros."""
+
+    if value is None:
+        return ""
+    return format(value.normalize(), "f")
+
+
+@dataclass
+class RawRow:
+    """One physical record as read from the file, before normalisation."""
+
+    line: int
+    values: List[str]
+    repairs: List[Repair] = field(default_factory=list)
+
+
+@dataclass
+class Table:
+    """A parsed ledger file."""
+
+    path: str
+    header: List[str]
+    rows: List[RawRow]
+    delimiter: str
+    encoding: str
+    file_repairs: List[Repair] = field(default_factory=list)
+
+    def index_of(self, name: str) -> Optional[int]:
+        wanted = normalize_header(name)
+        for position, column in enumerate(self.header):
+            if normalize_header(column) == wanted:
+                return position
+        return None
+
+    def value_at(self, row: RawRow, name: str) -> str:
+        position = self.index_of(name)
+        if position is None or position >= len(row.values):
+            return ""
+        return row.values[position]
+
+    def repair_counts(self) -> Dict[str, int]:
+        counts: Dict[str, int] = {}
+        for repair in self.file_repairs:
+            counts[repair.code] = counts.get(repair.code, 0) + 1
+        for row in self.rows:
+            for repair in row.repairs:
+                counts[repair.code] = counts.get(repair.code, 0) + 1
+        return counts
