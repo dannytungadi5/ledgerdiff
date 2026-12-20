@@ -26,11 +26,12 @@ class ExplainTest(TempDirTestCase):
         text = "\n".join(lines)
         self.assertIn("a rows:", text)
         self.assertIn("b rows:", text)
-        self.assertIn("pair costs", text)
+        self.assertIn("chosen pairing", text)
+        self.assertIn("cost", text)
         self.assertIn("chosen pairing:", text)
         # amount first: a line 2 pairs with b line 3, a line 3 with b line 2
-        self.assertIn("a2    b3", text)
-        self.assertIn("a3    b2", text)
+        self.assertIn("a2    <-> b3", text)
+        self.assertIn("a3    <-> b2", text)
 
     def test_explain_of_an_unknown_key_returns_nothing(self) -> None:
         config, left, right = self.pair()
@@ -49,6 +50,22 @@ class ExplainTest(TempDirTestCase):
         completed = run_cli([left, right, "--explain-key", "K9"])
         self.assertEqual(completed.returncode, 3)
         self.assertIn("not found", completed.stderr)
+
+    def test_explain_agrees_with_the_report_about_an_identical_pair(self) -> None:
+        left = write_file(self.path("a.csv"), "id,date,amount\nTX-1,2026-01-01,100\n")
+        right = write_file(
+            self.path("b.csv"), "id,date,amount\nTX-1,2026-01-01,100\nTX-9,2026-01-01,100\n"
+        )
+        report = run_cli([left, right])
+        self.assertIn("only_in_b", report.stdout)
+        paired = run_cli([left, right, "--explain-key", "TX-1"])
+        self.assertEqual(paired.returncode, 0, paired.stderr)
+        self.assertIn("1 paired", paired.stdout)
+        self.assertIn("paired with b line 2", paired.stdout)
+        extra = run_cli([left, right, "--explain-key", "TX-9"])
+        self.assertEqual(extra.returncode, 0, extra.stderr)
+        self.assertIn("0 paired", extra.stdout)
+        self.assertIn("1 only in b", extra.stdout)
 
 
 if __name__ == "__main__":  # pragma: no cover
