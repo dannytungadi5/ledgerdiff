@@ -125,7 +125,10 @@ def prepare_table(
         if account_index is not None:
             account = _clean_key(row.values[account_index])
             if account == "":
-                account = "unknown"
+                # An empty account cell is not an account called "unknown": the
+                # two must never share a balance group, so the row keeps no
+                # account at all and is reported as such.
+                account = None
                 problems.append("missing_account")
 
         values = {

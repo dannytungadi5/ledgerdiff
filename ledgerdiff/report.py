@@ -310,6 +310,7 @@ def _decision_dict(decision) -> Dict[str, object]:
         "decision_id": decision.decision_id,
         "account": decision.account or "",
         "key": decision.key_text,
+        "key_parts": list(decision.key_parts),
         "account_missing_on_one_side": decision.account_missing,
         "matched": decision.matched,
         "identical_pairs": decision.identical_pairs,
