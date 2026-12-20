@@ -172,8 +172,6 @@ class ExplainExit(unittest.TestCase):
             self.assertEqual(missing, 3)
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 class HeaderSpelling(unittest.TestCase):
@@ -390,3 +388,100 @@ class StatusPrecedence(unittest.TestCase):
         self.assertEqual(exit_code_for(clean), EXIT_OK)
         self.assertEqual(exit_code_for(differing), EXIT_DIFFERENCES)
         self.assertEqual(exit_code_for(unreadable), EXIT_INPUT)
+
+
+class EmptyCellVersusMissingColumn(unittest.TestCase):
+    """An empty cell and a column that is not there are different facts."""
+
+    def test_empty_cell_in_a_file_that_has_the_column_is_a_field_mismatch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write(root / "L" / "ACC-1.csv", "id,date,amount,ref\nA1,2026-01-01,10,r-1\n")
+            _write(root / "R" / "ACC-1.csv", "id,date,amount,ref\nA1,2026-01-01,10,\n")
+            code, out, _ = _run(
+                [str(root / "L"), str(root / "R"), "--compare-all", "--format", "json"]
+            )
+            self.assertEqual(code, 1)
+            payload = json.loads(out)
+            codes = {finding["code"] for finding in payload["differences"]}
+            self.assertEqual(codes, {"field_mismatch"})
+            self.assertEqual(payload["differences"][0]["detail"]["column"], "ref")
+
+    def test_every_file_that_lacks_the_column_is_named(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write(root / "L" / "ACC-1.csv", "id,date,amount,ref\nA1,2026-01-01,10,r-1\n")
+            _write(root / "L" / "ACC-2.csv", "id,date,amount\nB1,2026-01-02,20\n")
+            _write(root / "L" / "ACC-3.csv", "id,date,amount\nC1,2026-01-03,30\n")
+            _write(root / "R" / "ACC-1.csv", "id,date,amount,ref\nA1,2026-01-01,10,r-1\n")
+            _write(root / "R" / "ACC-2.csv", "id,date,amount,ref\nB1,2026-01-02,20,r-2\n")
+            _write(root / "R" / "ACC-3.csv", "id,date,amount,ref\nC1,2026-01-03,30,r-3\n")
+            code, out, _ = _run(
+                [str(root / "L"), str(root / "R"), "--compare-all", "--format", "json"]
+            )
+            self.assertEqual(code, 1)
+            payload = json.loads(out)
+            findings = [f for f in payload["differences"] if f["code"] == "column_missing_in_file"]
+            named = sorted(f["detail"]["file"].rsplit("/", 1)[-1] for f in findings)
+            self.assertEqual(named, ["ACC-2.csv", "ACC-3.csv"])
+            self.assertNotIn("field_mismatch", {f["code"] for f in payload["differences"]})
+
+
+class ExplainEscaping(unittest.TestCase):
+    def test_explain_key_output_is_escaped(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            left = _write(root / "a.csv", "id,date,amount\nA\x07Z,2026-01-01,10\n")
+            right = _write(root / "b.csv", "id,date,amount\nA\x07Z,2026-01-01,10\n")
+            code, out, _ = _run([str(left), str(right), "--explain-key", "A\x07Z"])
+            self.assertEqual(code, 0)
+            self.assertNotIn("\x07", out)
+            self.assertIn("\\x07", out)
+
+
+class DateOffsets(unittest.TestCase):
+    def test_impossible_offset_is_an_unreadable_date(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for offset in ("+9999", "+2500", "-2400"):
+                left = _write(
+                    root / "a.csv", "id,date,amount\nA1,2026-01-01T00:00:00%s,10\n" % offset
+                )
+                right = _write(root / "b.csv", "id,date,amount\nA1,2026-01-01,10\n")
+                code, out, err = _run([str(left), str(right)])
+                self.assertEqual(code, 3, offset)
+                self.assertIn("unparseable_date", out)
+                self.assertNotIn("Traceback", err)
+
+    def test_real_offset_still_compares(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            left = _write(
+                root / "a.csv", "id,date,amount\nA1,2026-01-01T09:00:00+07:00,10\n"
+            )
+            right = _write(root / "b.csv", "id,date,amount\nA1,2026-01-01,10\n")
+            code, out, _ = _run([str(left), str(right)])
+            self.assertEqual(code, 0)
+            self.assertIn("day_precision", out)
+
+
+class InputFailures(unittest.TestCase):
+    @unittest.skipIf(os.geteuid() == 0, "root can list any directory")
+    def test_unlistable_directory_is_an_input_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            blocked = root / "L"
+            blocked.mkdir()
+            _write(blocked / "ACC-1.csv", "id,date,amount\nA1,2026-01-01,10\n")
+            _write(root / "R" / "ACC-1.csv", "id,date,amount\nA1,2026-01-01,10\n")
+            os.chmod(blocked, 0o000)
+            try:
+                code, _, err = _run([str(blocked), str(root / "R")])
+            finally:
+                os.chmod(blocked, 0o755)
+            self.assertEqual(code, 3)
+            self.assertIn("cannot be listed", err)
+
+
+if __name__ == "__main__":
+    unittest.main()
