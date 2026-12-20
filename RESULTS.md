@@ -25,21 +25,21 @@ moved.
 
 | Item | Value |
 | ---- | ----- |
-| Date of run | 2026-12-20, 22:49 to 22:53 UTC |
+| Date of run | 2026-12-20, 22:58 to 23:01 UTC |
 | Python | 3.10.12 |
 | Platform | Linux-7.3.4-x86_64-with-glibc2.35 |
 | Packages installed for the run | none; the tool and the suite import only the standard library |
 | Files installed from this repository | none; the tool is run from the checkout |
-| Commit measured | e1ea4dcdbe097d4923e4e5d89a58ed9cdc0c9248 |
+| Commit measured | 55717b56661ac0c7cff128eb9a2708973ccecadb |
 | Working tree at that moment | clean |
-| Tree fingerprint (every file git reports, except this page, RESULTS.md and evidence.json) | `22657096bbbecb14218a0fcbfc3d0c725047a28b` |
-| Tests discovered, run and passed | 382, 382, 382 |
+| Tree fingerprint (every file git reports, except this page, RESULTS.md and evidence.json) | `1734189826dddc1ebf3de5031591fc0d291abb5d` |
+| Tests discovered, run and passed | 384, 384, 384 |
 | Tests failed, errors, skipped | 0, 0, 0 |
-| Suite duration | 42.643 s |
+| Suite duration | 44.990 s |
 | Self verification | 6/7 checks, 0 failed, 1 skipped |
-| Fuzz cases, crashes, timeouts, seconds | 300, 0, 0, 16.961 |
+| Fuzz cases, crashes, timeouts, seconds | 300, 0, 0, 18.215 |
 | Benchmark rows a, rows b, matched, differences | 20000, 19626, 19626, 1197 |
-| Benchmark seconds, peak memory MiB | 3.115, 109.1 |
+| Benchmark seconds, peak memory MiB | 3.256, 109.2 |
 
 <!-- evidence:run:end -->
 
@@ -61,20 +61,20 @@ python3 -m unittest discover -s tests -t .
 Output, last lines:
 
 ```
-..............................................................................................................................................................................................................................................................................................................................................................................................
+................................................................................................................................................................................................................................................................................................................................................................................................
 ----------------------------------------------------------------------
-Ran 382 tests in 42.643s
+Ran 384 tests in 44.990s
 
 OK
 ```
 
-- tests discovered: 382
-- tests run: 382
-- passed: 382
+- tests discovered: 384
+- tests run: 384
+- passed: 384
 - failed: 0
 - errors: 0
 - skipped: 0
-- duration: 42.643 s
+- duration: 44.990 s
 
 This is the suite a judge runs anywhere: `tests`, on the version of Python
 that ran it. The peak measurements are not in it. They live in
@@ -114,20 +114,20 @@ chosen pairing:
   a2    <-> b2     cost 2 1 0 0.090909 0
 
 
-LedgerDiff self verification 2026-12-20T22:52:20+00:00
+LedgerDiff self verification 2026-12-20T23:00:38+00:00
 
 record = the check compares against the recorded run in evidence.json
 local  = the check measures this checkout only and has no recorded counterpart
 
-[pass] test suite               record 382 tests ran, 382 passed, 0 failed, 0 skipped
+[pass] test suite               record 384 tests ran, 384 passed, 0 failed, 0 skipped
 [pass] example reconciliation   local  4 differences, exit code 1, reasons amount_outside_tolerance, duplicate_count_mismatch, only_in_a, only_in_b
 [pass] hostile input            local  exit code 3, no traceback: True
 [pass] README example output    local  the README example block matches this run line for line
-[pass] counts vs the record     record the 382 tests this run counted are the 382 the record holds
+[pass] counts vs the record     record the 384 tests this run counted are the 384 the record holds
 [skip] checkout vs the record   record this working tree has 3 uncommitted file(s) (README.md, RESULTS.md, evidence.json), so it is not the tree the record describes; the checks that re-measure the code still ran
 [pass] docs vs the record       record README.md and RESULTS.md match evidence.json
 
-Result: 6/7 checks passed, 0 failed, 1 skipped, 382 tests ran
+Result: 6/7 checks passed, 0 failed, 1 skipped, 384 tests ran
 Compared against the record: 4 of 7 checks. The other 3 measure this checkout only.
 ```
 
@@ -164,8 +164,8 @@ bytes in b: 623712
 matched rows: 19626
 differences: 1197
 notes: 0
-seconds: 3.115
-peak memory MiB: 109.1
+seconds: 3.256
+peak memory MiB: 109.2
 exit code: 1
 ```
 
@@ -192,7 +192,7 @@ cases: 300
 crashes: 0
 timeouts: 0
 exit codes: 0 x6, 1 x45, 3 x249
-seconds: 16.961
+seconds: 18.215
 ```
 
 <!-- evidence:fuzz:end -->
