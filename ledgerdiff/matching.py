@@ -1055,8 +1055,26 @@ def explain_decision(
         and belongs(finding)
     ]
     if aggregates:
-        lines.append("account level findings:")
-        for finding in aggregates:
+        account_level = [
+            finding for finding in aggregates if (finding.detail or {}).get("account")
+        ]
+        group_level = [finding for finding in aggregates if finding not in account_level]
+        if account_level:
+            lines.append("account level findings:")
+        for finding in account_level:
+            detail = " ".join(
+                "%s=%s" % (name, value)
+                for name, value in sorted((finding.detail or {}).items())
+                if name != "account"
+            )
+            lines.append("  %s: %s" % (finding.code, finding.message))
+            if detail:
+                lines.append("    %s" % detail)
+            if finding.decision_ids:
+                lines.append("    decisions: %s" % ", ".join(finding.decision_ids))
+        if group_level:
+            lines.append("group level findings:")
+        for finding in group_level:
             detail = " ".join(
                 "%s=%s" % (name, value)
                 for name, value in sorted((finding.detail or {}).items())
