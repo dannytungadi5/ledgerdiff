@@ -125,30 +125,47 @@ def count_rows(path: str, max_bytes: Optional[int] = None) -> int:
     return max(0, counted - 1)
 
 
-def count_cells(paths: Iterable[str], max_bytes: Optional[int] = None) -> int:
-    """The cells in every file: the header's width times the data rows.
+def _file_cells(path: str, max_bytes: Optional[int] = None) -> int:
+    """One file's cells: its header width times its data rows."""
 
-    The width is the header's field count, read from the first line and the
-    delimiter that line uses, and the rows are the ones the guard already
-    counts. A file that cannot be opened contributes nothing, which is what the
+    rows = count_rows(path, max_bytes)
+    if rows <= 0:
+        return 0
+    try:
+        with open(path, "rb") as handle:
+            head = handle.readline(1 << 20)
+    except OSError:
+        return 0
+    text = head.decode("utf-8", "replace").rstrip("\r\n")
+    width = max(text.count(mark) for mark in (",", ";", "\t", "|")) + 1
+    return width * rows
+
+
+def count_cells(paths: Iterable[str], max_bytes: Optional[int] = None) -> int:
+    """The cells of every ledger file a run was asked about.
+
+    A directory is walked the way :func:`directory_files` walks it, over the same
+    files and with the same filter, so a directory run is measured on the files it
+    will actually read rather than on the directory entry, which has no header and
+    no rows. A file that cannot be opened contributes nothing, which is what the
     byte and row counts do too.
     """
 
     total_cells = 0
     for path in paths:
+        if Path(path).is_dir():
+            try:
+                entries = sorted(Path(path).iterdir())
+            except OSError:
+                continue
+            for child in entries:
+                if child.name.startswith(".") or not child.is_file():
+                    continue
+                total_cells += _file_cells(str(child), max_bytes)
+            continue
         if not Path(path).is_file():
             continue
-        rows = count_rows(path, max_bytes)
-        if rows <= 0:
-            continue
-        try:
-            with open(path, "rb") as handle:
-                head = handle.readline(1 << 20)
-        except OSError:
-            continue
-        text = head.decode("utf-8", "replace").rstrip("\r\n")
-        width = max(text.count(mark) for mark in (",", ";", "\t", "|")) + 1
-        total_cells += width * rows
+        total_cells += _file_cells(path, max_bytes)
     return total_cells
 
 
@@ -266,18 +283,22 @@ def check(
         return None
     if partitioned:
         per_row, per_byte = PARTITIONED_BYTES_PER_ROW, PARTITIONED_PER_BYTE
+        per_cell = PARTITIONED_CELL_BYTES
     else:
         per_row, per_byte = WHOLE_FILE_BYTES_PER_ROW, WHOLE_FILE_PER_BYTE
+        per_cell = WHOLE_FILE_CELL_BYTES
     return (
-        "this pair is %s over %d row(s); at the measured cost of %d bytes per row "
-        "plus %.2f times the bytes, the run needs about %s of memory and %s is "
-        "free here. Free some memory, compare a smaller pair, or pass "
-        "--ignore-memory-guard to run it anyway"
+        "this pair is %s over %d row(s) and %d cell(s); at the measured cost of "
+        "%d bytes per row, %.2f times the bytes and %d bytes per cell, the run needs "
+        "about %s of memory and %s is free here. Free some memory, compare a smaller "
+        "pair, or pass --ignore-memory-guard to run it anyway"
         % (
             _size(total_bytes),
             total_rows,
+            total_cells,
             per_row,
             per_byte,
+            per_cell,
             _size(estimate),
             _size(available),
         )
