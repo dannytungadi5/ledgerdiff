@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import tempfile
@@ -25,14 +26,26 @@ def write_bytes(path: str, payload: bytes) -> str:
     return str(path)
 
 
-def run_cli(args, cwd=None) -> subprocess.CompletedProcess:
+# What the guard is told the machine has when a test runs the CLI. It is stated
+# here rather than read from the host, so a normal CLI test gives the same verdict
+# on a busy laptop, in a container and in CI; a test that wants the guard to
+# refuse passes its own value through ``env``.
+DEFAULT_AVAILABLE_BYTES = str(64 * 1024 * 1024 * 1024)
+
+
+def run_cli(args, cwd=None, env=None) -> subprocess.CompletedProcess:
     """Run the CLI in a subprocess, the way a pipeline would."""
 
+    environment = dict(os.environ)
+    environment.pop("LEDGERDIFF_AVAILABLE_BYTES", None)
+    environment["LEDGERDIFF_AVAILABLE_BYTES"] = DEFAULT_AVAILABLE_BYTES
+    environment.update(env or {})
     return subprocess.run(
         [sys.executable, "-m", "ledgerdiff", *args],
         cwd=str(cwd or ROOT),
         capture_output=True,
         text=True,
+        env=environment,
     )
 
 

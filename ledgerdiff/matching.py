@@ -752,24 +752,66 @@ def _stamp_decision(finding: Finding, decision: KeyDecision) -> None:
     finding.decision_ids = [decision]
 
 
-def _assign_decision_ids(decisions: List[KeyDecision]) -> None:
-    """Give each decision an id that depends on what it decides, not on order."""
+def _decision_digest(decision: KeyDecision) -> str:
+    """One digest over what a decision decides: its account and its key parts."""
 
-    seen: Dict[str, int] = {}
-    for decision in decisions:
-        digest = hashlib.sha1()
-        digest.update((decision.account or "").encode("utf-8"))
-        digest.update(b"\x00")
-        for part in decision.key_parts:
-            digest.update(part.encode("utf-8"))
-            digest.update(b"\x1f")
-        identifier = "d" + digest.hexdigest()[:8]
-        if identifier in seen:
-            seen[identifier] += 1
-            identifier = "%s-%d" % (identifier, seen[identifier])
-        else:
-            seen[identifier] = 1
-        decision.decision_id = identifier
+    digest = hashlib.sha1()
+    digest.update((decision.account or "").encode("utf-8"))
+    digest.update(b"\x00")
+    for part in decision.key_parts:
+        digest.update(part.encode("utf-8"))
+        digest.update(b"\x1f")
+    return digest.hexdigest()
+
+
+def _row_fingerprint(decision: KeyDecision) -> str:
+    """A digest over the rows a decision holds, in an order that is not discovery order."""
+
+    rows = []
+    for left_record, right_record in decision.pairs:
+        rows.append("a%d:b%d" % (left_record.line, right_record.line))
+    for record in decision.left_only:
+        rows.append("a%d:" % record.line)
+    for record in decision.right_only:
+        rows.append("b%d:" % record.line)
+    digest = hashlib.sha1("\n".join(sorted(rows)).encode("utf-8"))
+    return digest.hexdigest()
+
+
+def _assign_decision_ids(decisions: List[KeyDecision]) -> None:
+    """Give each decision an id that depends on what it decides, not on order.
+
+    Eight hex digits is 32 bits, which is small enough that two different groups
+    can share a prefix. The build before this one broke such a tie with a
+    counter, so which of the two carried the suffix depended on the order the
+    decisions were discovered in, and the same run over the same data could name
+    a group differently once that order changed.
+
+    The length now grows for the whole set instead: every id is the shortest
+    prefix of its own digest that no other decision in the run shares, so a tie
+    is broken by content. Two decisions that share a whole digest share an
+    account and a key as well; those are separated by a digest of the rows they
+    hold, taken in a sorted order, and never by position.
+    """
+
+    digests = [_decision_digest(decision) for decision in decisions]
+    if not digests:
+        return
+    width = 8
+    full = len(digests[0])
+    while width < full:
+        identifiers = [digest[:width] for digest in digests]
+        if len(set(identifiers)) == len(identifiers):
+            break
+        width += 2
+    identifiers = [digest[:width] for digest in digests]
+    if len(set(identifiers)) != len(identifiers):
+        identifiers = [
+            "%s-%s" % (identifier, _row_fingerprint(decision)[:6])
+            for identifier, decision in zip(identifiers, decisions)
+        ]
+    for decision, identifier in zip(decisions, identifiers):
+        decision.decision_id = "d" + identifier
 
 
 def _link_decisions(result: MatchResult) -> None:

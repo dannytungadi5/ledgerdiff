@@ -209,7 +209,7 @@ def _block(output, code):
             continue
         if code not in line:
             continue
-        if re.match(r"^[0-9a-f]{9}\s", stripped):
+        if re.match(r"^[0-9a-f]{9,}\s", stripped):
             continue  # a decision line that happens to name the code
         lines.append(line)
     return "\n".join(lines)

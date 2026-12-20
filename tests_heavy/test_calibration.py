@@ -22,28 +22,22 @@ from ledgerdiff import budget  # noqa: E402
 
 MIB = 1024 * 1024
 
-WRAPPER = """import resource
-import subprocess
-import sys
-
-completed = subprocess.run(sys.argv[1:])
-peak = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
-sys.stderr.write("PEAK_MIB %.1f\\n" % (peak / 1024.0))
-sys.exit(completed.returncode)
-"""
+from tests_heavy.support import (  # noqa: E402
+    LINUX as _LINUX,
+    LINUX_REASON,
+    PEAK_WRAPPER,
+    peak_of,
+)
 
 
 def _peak(paths, extra=()):
     completed = subprocess.run(
-        [sys.executable, "-c", WRAPPER, sys.executable, "-m", "ledgerdiff", *extra, *paths],
+        [sys.executable, "-c", PEAK_WRAPPER, sys.executable, "-m", "ledgerdiff", *extra, *paths],
         cwd=str(ROOT),
         capture_output=True,
         text=True,
     )
-    for line in completed.stderr.splitlines():
-        if line.startswith("PEAK_MIB "):
-            return float(line.split()[1])
-    raise AssertionError("no peak reported: %r" % completed.stderr[-300:])
+    return peak_of(completed.stderr)
 
 
 def _short_pair(root: Path, rows: int):
@@ -70,6 +64,7 @@ def _long_pair(root: Path, rows: int):
     return left, right
 
 
+@unittest.skipUnless(_LINUX, LINUX_REASON)
 class TheEstimateCoversTheRealPeak(unittest.TestCase):
     def _check(self, left: Path, right: Path, partitioned: bool):
         total_bytes, total_rows = budget.measure((str(left), str(right)))
