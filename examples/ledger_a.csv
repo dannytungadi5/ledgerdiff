@@ -1,0 +1,8 @@
+id,amount,date,note
+TX-1001,"1,250.00",2026-01-02,opening balance
+TX-1002,340.50,2026-01-03,customer refund
+TX-1003,90.00,2026-01-04,service fee
+TX-1005,(45.00),2026-01-05,chargeback
+TX-1006,2000.00,2026-01-06,duplicate entry
+TX-1006,2000.00,2026-01-06,duplicate entry
+TX-1007,75.25,2026-01-07,subscription
