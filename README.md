@@ -30,7 +30,7 @@ python3 -m unittest discover -s tests -t .
 
 <!-- evidence:tests:start -->
 
-262 tests, about 20 seconds.
+270 tests, about 35 seconds.
 
 <!-- evidence:tests:end -->
 
@@ -56,12 +56,12 @@ What that does not prove, stated plainly. The fingerprint proves the covered con
 
 | Item | Command | What the last run measured |
 | ---- | ------- | -------------------------- |
-| Test suite | `python3 -m unittest discover -s tests -t .` | 262 discovered, 262 ran, 262 passed, 0 failed, 0 errors, 0 skipped, 20.483 s |
-| Self verification | `python3 verify.py` | 6/6 checks passed, 0 failed, 262 tests ran |
-| Benchmark | `python3 benchmark.py` | 20000 rows against 19626 rows, 1197 differences, 2.375 s, peak memory 122.6 MiB |
-| Fuzz run | `python3 fuzz.py --cases 300` | 300 cases from 7 corpus files, 0 crashes, 0 timeouts, 15.950 s |
+| Test suite | `python3 -m unittest discover -s tests -t .` | 270 discovered, 270 ran, 270 passed, 0 failed, 0 errors, 0 skipped, 34.814 s |
+| Self verification | `python3 verify.py` | 6/6 checks passed, 0 failed, 270 tests ran |
+| Benchmark | `python3 benchmark.py` | 20000 rows against 19626 rows, 1197 differences, 2.363 s, peak memory 122.7 MiB |
+| Fuzz run | `python3 fuzz.py --cases 300` | 300 cases from 7 corpus files, 0 crashes, 0 timeouts, 16.289 s |
 
-Measured on 2026-12-20, 09:55 to 09:56 UTC, Python 3.10.12, on the tree with fingerprint `1c90132dc169362a15273aa7bcb558923f9ea3c2`, taken from commit `ed6044811178` with a clean working tree.
+Measured on 2026-12-20, 11:09 to 11:11 UTC, Python 3.10.12, on the tree with fingerprint `15b51d7a865dccd6ede2dc6e5cd4cfbad61ad11b`, taken from commit `0a51ad1fabc9` with a clean working tree.
 
 <!-- evidence:table:end -->
 
