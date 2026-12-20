@@ -287,3 +287,21 @@ Measured on the same 100000-row, 40-account fixture: 94.05 s before, 13.75 s aft
 
 - Code: `ledgerdiff/findings.py` (`_side_totals`, `_balance_findings`, `_account_presence_findings`), `ledgerdiff/matching.py` (`_link_decisions`)
 - Tests: `tests/test_accounts.py::ManyAccounts`, `tests/test_features.py::AccountIdentity`
+
+## 41. One account at a time, and what that does and does not buy
+
+With an account column the two files are now walked once each, split into one small file per account, reconciled one account at a time, and merged. The column comparison is decided once from the two headers, so a column that only one file carries is reported once instead of once per account. The report renders from a small summary of each file rather than from the parsed table, which is what lets the partitioned path print the same file lines without holding the rows.
+
+Two things this had to get right. Per-row repairs are now shared between the streaming reader and the ordinary reader: before that, a short row, a long row or a row split by the wrong delimiter was repaired one way when the file was held whole and another way when it was read in pieces, so the partitioned verdict could have differed from the whole-file one. And every row is given back the line number it has in the file the user passed in, through a sidecar written by the split pass, so no message names a temporary file.
+
+Measured on the same fixture at two sizes, Python 3.10.12, whole-file path from the previous commit against the partitioned path, both through the command line:
+
+- 100,000 rows over 40 accounts: 13.75 s and 551.8 MiB before, 16.86 s and 399.8 MiB after, the same 4,054 differences.
+- 300,000 rows over 40 accounts: 40.43 s and 1,588.9 MiB before, 51.01 s and 1,160.9 MiB after, the same 6,004 differences.
+
+Peak memory falls by about a quarter at both sizes and does not fall further as accounts are added, because the floor is the merged result: one decision per key group, and each decision holds the rows it paired. That floor is shared with the whole-file path, so the partition removes the files from the peak, not the result. The time cost is the split and the re-read, about a quarter more.
+
+The order of the findings also changes: the partition walks accounts one at a time, so differences are listed account by account rather than key by key. The findings, their reasons, their line numbers, the decision ids and every summary number are the same, and `tests/test_partition.py` asserts that against the whole-file path rather than asserting a printed order.
+
+- Code: `ledgerdiff/partition.py`, `ledgerdiff/report.py` (`SideView`), `ledgerdiff/csvio.py` (`_repaired_row`, `scan_rows`), `ledgerdiff/matching.py` (`ColumnPlan`), `ledgerdiff/records.py` (a decided convention can be handed in)
+- Tests: `tests/test_partition.py::SameVerdict`, `tests/test_partition.py::CostOfManyAccounts`
