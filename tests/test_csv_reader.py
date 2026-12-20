@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from ledgerdiff.csvio import read_table
@@ -197,3 +199,39 @@ class TerminatorsAcrossChunks(TempDirTestCase):
         self.assertIn("crlf", codes)
         self.assertNotIn("cr", codes, "a split CRLF must not be read as a bare CR")
         self.assertIn("4 line ending(s) used CRLF", codes["crlf"].message)
+
+
+class TheEncodingIsDecidedOverTheWholeFile(unittest.TestCase):
+    """A byte that arrives late is still this file's byte.
+
+    The encoding used to be decided from the first 256 KiB, so a file whose head
+    was valid UTF-8 and whose tail was not exited 3 instead of taking the cp1252
+    fallback the README promises.
+    """
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.path = Path(self._tmp.name) / "late.csv"
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def _write(self, tail: bytes) -> None:
+        head = "id,amount,date,note\n" + "".join(
+            "K%d,1,2026-01-01,%s\n" % (index, "x" * 50) for index in range(8000)
+        )
+        self.path.write_bytes(head.encode("utf-8") + tail)
+
+    def test_a_byte_past_the_probe_still_takes_the_fallback(self) -> None:
+        self._write("K9,1,2026-01-01,caf\u00e9\n".encode("cp1252"))
+        self.assertGreater(self.path.stat().st_size, 256 * 1024, "the probe window must be passed")
+        table = read_table(str(self.path))
+        self.assertEqual(table.encoding, "cp1252")
+        self.assertIn("encoding_cp1252", [repair.code for repair in table.file_repairs])
+        self.assertEqual(len(table.rows), 8001)
+
+    def test_a_file_valid_throughout_is_still_utf8(self) -> None:
+        self._write("K9,1,2026-01-01,caf\u00e9\n".encode("utf-8"))
+        table = read_table(str(self.path))
+        self.assertEqual(table.encoding, "utf-8")
+        self.assertEqual(table.file_repairs, [])

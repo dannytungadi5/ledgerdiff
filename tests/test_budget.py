@@ -107,8 +107,7 @@ class TheRefusal(unittest.TestCase):
             Path(left).write_text(body, encoding="utf-8")
             Path(right).write_text(body, encoding="utf-8")
 
-            total_bytes, total_rows = budget.measure((left, right))
-            cells = budget.count_cells((left, right))
+            total_bytes, total_rows, cells = budget.measure_with_cells((left, right))
             whole = budget.estimate_peak_bytes(
                 total_bytes, total_rows, partitioned=False, total_cells=cells
             )
@@ -169,8 +168,7 @@ class TheCellsOfADirectory(unittest.TestCase):
     def test_a_directory_run_is_estimated_with_its_cells(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             left, right, _files = self._pair(Path(tmp), 200, 40)
-            total_bytes, total_rows = budget.directory_files((str(left), str(right)))
-            cells = budget.count_cells((str(left), str(right)))
+            total_bytes, total_rows, cells = budget.measure_with_cells((str(left), str(right)))
             without = budget.estimate_peak_bytes(total_bytes, total_rows, partitioned=False)
             with_cells = budget.estimate_peak_bytes(
                 total_bytes, total_rows, partitioned=False, total_cells=cells

@@ -6,18 +6,20 @@ suggests, and a ledger of long rows costs more per byte than per row. The
 estimate is therefore a sum of two measured terms, the rows parsed and the bytes
 read, plus the floor every run pays for the interpreter.
 
-Each line below is one run of the tool on this machine, and every peak in it is
-that run's own, measured in a child process of its own.
+Every peak below is one run of the tool on this machine, measured in a child
+process of its own, and every line says which build it belongs to. The two sets
+are not interchangeable: the first was measured before findings and decisions
+moved to disk, and the second is the build that ships. A figure from the first
+set is history and is labelled as such; the constants are fitted to the second.
 
 Every row count is rows in one of the two files, so 200,000 means 400,000 rows
 read in all. The input column says which files its figure covers: "both" is the
-two files added together, "a side" is one file, and the last line is the whole
-example pair. Sizes are decimal megabytes, 10^6 bytes, which is how the files were
-reported when the runs were made; the peaks are MiB, 2^20 bytes, which is what the
-measuring wrapper prints. The shape name says how wide the rows were written, so
-the input figure is not the product of that width and the row count. A dash means
-that path was not run for that shape, because a single-account pair has nothing to
-split.
+two files added together, "a side" is one file. Sizes are decimal megabytes,
+10^6 bytes; the peaks are MiB, 2^20 bytes. A dash means that path was not run
+for that shape, because a single-account pair has nothing to split.
+
+Measured before findings and decisions moved to disk. These are the peaks the
+earlier constants were fitted to, and they are not what this build reaches:
 
     shape (rows per side)                      input bytes          whole-file peak   partitioned peak
     16-byte rows, 60,000                       2.5 MB both             322.8 MiB                 -
@@ -37,10 +39,32 @@ split.
     50,000 columns, 100                     20.7 MB both         1,031.2 MiB                 -
     500 columns, 5,000, 40 accounts         10.2 MB both                   -         372.6 MiB
 
-The row counts differ between lines because the first set of runs used 100,000
-rows a side and the shapes added when the row term was fitted used 200,000 and
-300,000. `DECISIONS.md` entry 42 records what the guard does with these figures
-and entry 46 records the fit.
+Measured on this build, on 2026-12-20, and the shapes the current constants are
+fitted to. The first eight are whole file, the last five partitioned; the row
+count is rows a side, so the pair carries twice as many:
+
+    shape                                      rows a side   input bytes      cells      peak
+    16-byte rows, 60,000                           60,000    2.5 MB both     360,000    274.1 MiB
+    179-byte rows with a 150-char note, 60,000     60,000   21.5 MB both     480,000    305.6 MiB
+    322-byte rows with a 300-char note, 40,000     40,000   25.8 MB both     320,000    216.1 MiB
+    400 columns, 2,000                              2,000    3.3 MB both   1,600,000    171.6 MiB
+    50 columns, 20,000                             20,000    4.6 MB both   2,000,000    275.9 MiB
+    200 columns, 20,000                            20,000   16.6 MB both   8,000,000    825.0 MiB
+    5,000 columns, 600                                600   12.1 MB both   6,000,000    537.9 MiB
+    50,000 columns, 100                               100   20.7 MB both  10,000,000  1,031.3 MiB
+    300,000-char rows, 200                            200  120.0 MB both       1,600    149.9 MiB
+    16-byte rows, 40 accounts, 60,000              60,000    3.4 MB both     480,000     71.2 MiB
+    150-char note, 40 accounts, 60,000             60,000   22.3 MB both     600,000     71.1 MiB
+    16-byte rows, 40 accounts, 200,000            200,000   11.2 MB both   1,600,000    198.6 MiB
+    100 columns, 40 accounts, 20,000               20,000    8.8 MB both   4,000,000     44.2 MiB
+    500 columns, 40 accounts, 5,000                 5,000   10.2 MB both   5,000,000     31.9 MiB
+    300,000-char rows, 40 accounts, 200               200  120.0 MB both       2,000     31.9 MiB
+
+The partitioned wide shape is the one line that appears in both sets, and the
+two figures are not the same measurement: 372.6 MiB is what it peaked at before
+the spool, and 31.9 MiB is what it peaks at now. `DECISIONS.md` entry 42 records
+what the guard does with these figures, entry 46 the first fit, and entry 52 the
+refit that these constants come from.
 
 """
 
@@ -230,47 +254,6 @@ def measure_with_cells(
         total_rows += rows
         total_cells += cells
     return total_bytes, total_rows, total_cells
-
-
-def measure(
-    paths: Iterable[str], max_bytes: Optional[int] = None
-) -> Tuple[int, int]:
-    """The bytes and the rows of every file a run was asked about."""
-
-    total_bytes = 0
-    total_rows = 0
-    for path in paths:
-        if not Path(path).is_file():
-            continue
-        try:
-            total_bytes += Path(path).stat().st_size
-        except OSError:
-            continue
-        total_rows += count_rows(path, max_bytes)
-    return total_bytes, total_rows
-
-
-def directory_files(
-    paths: Iterable[str], max_bytes: Optional[int] = None
-) -> Tuple[int, int]:
-    """The bytes and rows of every ledger file inside the given directories."""
-
-    total_bytes = 0
-    total_rows = 0
-    for path in paths:
-        try:
-            entries = sorted(Path(path).iterdir())
-        except OSError:
-            continue
-        for child in entries:
-            if child.name.startswith(".") or not child.is_file():
-                continue
-            try:
-                total_bytes += child.stat().st_size
-            except OSError:
-                continue
-            total_rows += count_rows(str(child), max_bytes)
-    return total_bytes, total_rows
 
 
 def estimate_peak_bytes(

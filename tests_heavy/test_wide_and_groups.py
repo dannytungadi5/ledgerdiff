@@ -41,7 +41,7 @@ class TheGuardSeesWidth(unittest.TestCase):
     def test_a_wide_pair_is_estimated_above_its_own_peak(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             left, right = _wide_pair(Path(tmp), 10000, 50)
-            total_bytes, total_rows = budget.measure((left, right))
+            total_bytes, total_rows, _cells = budget.measure_with_cells((left, right))
             cells = budget.count_cells((left, right))
             completed, peak = peak_run(["--ignore-memory-guard", left, right])
             self.assertEqual(completed.returncode, 0, "identical files reconcile")

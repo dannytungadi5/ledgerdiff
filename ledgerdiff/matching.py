@@ -534,7 +534,8 @@ def match(
                         code=problem,
                         severity="difference",
                         key=record.key_text,
-                        message="%s: %s" % (prepared.table.path, _problem_message(problem)),
+                        message="%s: %s"
+                        % (record.source or prepared.table.path, _problem_message(problem)),
                         line_a=record.line if record.side == "a" else None,
                         line_b=record.line if record.side == "b" else None,
                         detail=_describe_record(record),
@@ -734,7 +735,7 @@ def match(
                 code="only_in_a",
                 severity="difference",
                 key=key_text,
-                message="present only in %s" % left.table.path,
+                message="present only in %s" % (record.source or left.table.path),
                 line_a=record.line,
                 detail={**_describe_record(record), "account": record.account or ""},
             )
@@ -747,7 +748,7 @@ def match(
                 code="only_in_b",
                 severity="difference",
                 key=key_text,
-                message="present only in %s" % right.table.path,
+                message="present only in %s" % (record.source or right.table.path),
                 line_b=record.line,
                 detail={**_describe_record(record), "account": record.account or ""},
             )
@@ -893,6 +894,22 @@ def _finalise(result: MatchResult) -> None:
         )
 
 
+def _printed_amount(record):
+    """The amount of a row, held either as a record or as a line read back."""
+
+    if isinstance(record, dict):
+        return record.get("amount") or None
+    return format_decimal(record.amount)
+
+
+def _printed_date(record):
+    """The date of a row, in the same two shapes."""
+
+    if isinstance(record, dict):
+        return record.get("date") or None
+    return record.moment.describe() if record.moment else None
+
+
 def explain_decision(
     result: MatchResult, key_value: str, config: Optional[MatchConfig] = None
 ) -> List[str]:
@@ -1000,8 +1017,8 @@ def explain_decision(
                     "  line %-4d amount=%-18s date=%-24s file=%s  %s"
                     % (
                         record.line,
-                        format_decimal(record.amount) or "-",
-                        record.moment.describe() if record.moment else "-",
+                        _printed_amount(record) or "-",
+                        _printed_date(record) or "-",
                         (record.source or "").rsplit("/", 1)[-1] or "-",
                         state,
                     )
@@ -1100,7 +1117,13 @@ def explain_decision(
 def explain_key(
     left: Prepared, right: Prepared, config: MatchConfig, key_value: str
 ) -> List[str]:
-    """Explain one key by running the reconciliation and reading its decision."""
+    """Explain one key by running the reconciliation and reading its decision.
+
+    This is a second run of the same reconciliation over the same files, not a
+    view of a report the caller already holds, and it keeps that run in memory
+    because the explanation prints the cost of each pair, which is computed from
+    the parsed rows rather than from the report's text.
+    """
 
     return explain_decision(match(left, right, config), key_value, config)
 

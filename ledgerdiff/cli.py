@@ -13,6 +13,7 @@ from typing import List, Optional, Sequence
 from . import __version__
 from .csvio import read_table
 from .matching import (
+    explain_decision,
     MatchConfig,
     Tolerance,
     explain_key,
@@ -24,7 +25,7 @@ from .model import InputError, UsageError
 from . import budget
 from .partition import PartitionNotPossible, match_by_account
 from .report import SideView, escape_text, iter_json, render_text
-from .spool import Spool
+from .spool import Spool, SpoolError
 from .status import (
     EXIT_INPUT,
     EXIT_OK,
@@ -620,7 +621,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 max_bytes=args.max_bytes,
                 max_rows=args.max_rows,
             )
-            result = match(left, right, config)
+            result = match(left, right, config, spool=spool)
         else:
             partitioned = None
             if config.account_column and args.explain_key is None:
@@ -643,6 +644,20 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     )
                 except PartitionNotPossible:
                     partitioned = None
+                    # The plan has just changed from one account at a time to
+                    # both files whole, which needs more memory than the plan
+                    # that was checked. The path that will run is the one that
+                    # has to fit.
+                    refusal = budget.check(
+                        total_bytes,
+                        total_rows,
+                        False,
+                        budget.available_bytes(),
+                        allow=args.ignore_memory_guard,
+                        total_cells=total_cells,
+                    )
+                    if refusal is not None:
+                        raise InputError(refusal)
             if partitioned is not None:
                 result, facts_left, facts_right = partitioned
                 left = SideView.from_facts(facts_left)
@@ -676,6 +691,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 )
                 result = match(left, right, config, spool=spool)
         if args.explain_key is not None:
+            # A second run of the same reconciliation, which is what prints the
+            # cost of each pair: that comes from the parsed rows, not from the
+            # text of a report.
             lines = explain_key(left, right, config, args.explain_key)
             if not lines:
                 sys.stderr.write(
@@ -721,6 +739,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     except InputError as error:
         sys.stderr.write("ledgerdiff: %s\n" % error.message)
         return EXIT_INPUT
+    except SpoolError as error:
+        _silence_stdout()
+        sys.stderr.write("ledgerdiff: %s\n" % error)
+        return EXIT_OUTPUT
     except OutputError as error:
         _silence_stdout()
         sys.stderr.write("ledgerdiff: the output could not be written (%s)\n" % error)

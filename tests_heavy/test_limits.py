@@ -63,7 +63,7 @@ class TheEstimateCountsRows(unittest.TestCase):
             right = root / "b.csv"
             _short_rows(left, 60000)
             _short_rows(right, 60000)
-            total_bytes, total_rows = budget.measure((str(left), str(right)))
+            total_bytes, total_rows, cells = budget.measure_with_cells((str(left), str(right)))
             # These rows are about 16 bytes each: an estimate built from bytes
             # alone comes to 35 MiB against a real peak of 274.1 MiB on this
             # shape, which was 386 MiB before findings and decisions moved to

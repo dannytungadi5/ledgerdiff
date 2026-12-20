@@ -403,6 +403,41 @@ def _repaired_row(
     return row.values, repairs
 
 
+def _decide_encoding(path: str, max_bytes: int) -> Tuple[str, bool]:
+    """Which encoding the whole file decodes in, decided before any of it is parsed.
+
+    The head of a file is not evidence about its tail. A file whose first
+    quarter megabyte is valid UTF-8 and whose later bytes are not used to be
+    refused with exit 3, which is not the fallback this tool documents. The
+    file is decoded once from end to end for each candidate, and the first one
+    that holds for every byte wins. The pass stops at the byte limit, because a
+    file over the limit is refused by the reader a moment later anyway.
+
+    Returns the encoding and whether the bytes are replaced rather than decoded.
+    """
+
+    for candidate in ("utf-8-sig", "cp1252"):
+        decoder = codecs.getincrementaldecoder(candidate)()
+        read = 0
+        try:
+            with open(path, "rb") as handle:
+                while True:
+                    chunk = handle.read(CHUNK_BYTES)
+                    if not chunk:
+                        break
+                    read += len(chunk)
+                    decoder.decode(chunk)
+                    if read > max_bytes:
+                        return "utf-8-sig", False
+                decoder.decode(b"", True)
+            return candidate, False
+        except UnicodeDecodeError:
+            continue
+        except OSError as error:
+            raise InputError("%s: cannot be read (%s)" % (path, error.strerror))
+    return "utf-8-sig", True
+
+
 def _walk(
     path: str,
     on_row,
@@ -466,26 +501,25 @@ def _walk(
                 raise InputError("%s: cannot decode as %s (%s)" % (path, encoding, error))
             used_encoding = encoding
         else:
-            try:
-                decoder = codecs.getincrementaldecoder("utf-8-sig")()
+            # Decided over the whole file, not over this first chunk: a byte
+            # that only arrives later is still this file's byte.
+            decided, replace = _decide_encoding(path, max_bytes)
+            if replace:
+                decoder = codecs.getincrementaldecoder("utf-8")("replace")
                 text = decoder.decode(first)
                 used_encoding = "utf-8"
-                if first.startswith(codecs.BOM_UTF8):
+                file_repairs.append(
+                    Repair("encoding_replaced", "invalid byte sequences were replaced")
+                )
+            else:
+                decoder = codecs.getincrementaldecoder(decided)()
+                text = decoder.decode(first)
+                used_encoding = "utf-8" if decided.startswith("utf-8") else decided
+                if decided.startswith("utf-8") and first.startswith(codecs.BOM_UTF8):
                     file_repairs.append(Repair("bom", "stripped a UTF-8 byte order mark"))
-            except UnicodeDecodeError:
-                try:
-                    decoder = codecs.getincrementaldecoder("cp1252")()
-                    text = decoder.decode(first)
-                    used_encoding = "cp1252"
+                if decided == "cp1252":
                     file_repairs.append(
                         Repair("encoding_cp1252", "file is not valid UTF-8; decoded as cp1252")
-                    )
-                except UnicodeDecodeError:
-                    decoder = codecs.getincrementaldecoder("utf-8")("replace")
-                    text = decoder.decode(first)
-                    used_encoding = "utf-8"
-                    file_repairs.append(
-                        Repair("encoding_replaced", "invalid byte sequences were replaced")
                     )
         text = text.replace("\ufeff", "")
 

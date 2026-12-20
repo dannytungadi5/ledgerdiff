@@ -157,9 +157,72 @@ Decisions: 6
 Summary: 3 row(s) matched, 6 difference(s), 0 note(s), exit code 1
 ```
 
+```
+python3 -m ledgerdiff --explain-key TX-1002 left.csv right.csv   # exit 0
+```
+
+```
+selector: key 'TX-1002'
+
+decision: d24f36b50  key: TX-1002
+rows: 1 paired, 0 only in a, 0 only in b
+
+a rows:
+  line 3    amount=340.50             date=2026-01-03               file=left.csv  paired with b line 3
+
+b rows:
+  line 3    amount=340.55             date=2026-01-03               file=right.csv  paired with a line 3
+
+chosen pairing:
+  a3    <-> b3     cost 2 1 0 0.000147 0
+```
+
+```
+python3 -m ledgerdiff --format json left.csv right.csv   # exit 1, first 30 of 339 lines
+```
+
+```
+{
+  "tool": "ledgerdiff",
+  "version": "0.1.0",
+  "config": {
+    "key": [
+      "id"
+    ],
+    "amount": "amount",
+    "date": "date",
+    "compare": [],
+    "tolerance": {
+      "absolute": "0",
+      "relative_percent": null,
+      "relative_cap": null,
+      "inclusive": true
+    },
+    "date_granularity": "day",
+    "account_column": "",
+    "mode": "whole file"
+  },
+  "files": {
+    "a": {
+      "path": "left.csv",
+      "rows": 5,
+      "delimiter": ",",
+      "encoding": "utf-8",
+      "number_format": {
+        "decimal_separator": ".",
+        "thousands_separator": null
+      },
+... 309 more line(s) of the same report
+```
+
 The first run exits 1 because the two ledgers differ, which is the answer to the
 question rather than a failure of the command. The second run reads the same pair
 one account at a time and reports `account_missing_in_a` for `AC-3`, the account
 that has rows on the right and none on the left, instead of leaving those rows to
-be counted one by one.
+be counted one by one. The third asks what the run decided about one key and shows
+the group, its id and the rows it holds, so a reader can go from a line of the
+report to the decision behind it without running anything else. The fourth is the
+same reconciliation as JSON, which is what a script reads: the summary carries the
+exit code and the reason counts, and every finding and decision is an object with
+its own id.
 

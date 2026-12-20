@@ -35,9 +35,16 @@ class TheDemo(unittest.TestCase):
 
     def test_it_shows_both_plans_and_the_reason_for_the_exit_code(self) -> None:
         page = self._build()
-        self.assertEqual(page.count("# exit 1"), 2, "both runs exit 1 because the pair differs")
+        self.assertEqual(
+            page.count("# exit 1"), 3, "the three text runs exit 1 because the pair differs"
+        )
         blocks = self._blocks(page)
-        self.assertEqual(len(blocks), 2, "one output block per run")
+        self.assertEqual(len(blocks), 2, "one reconciliation report per plan")
+        self.assertIn("selector: key 'TX-1002'", page, "the explanation of one key")
+        # The fourth block is the JSON report, which is what a script reads.
+        self.assertIn('"tool": "ledgerdiff"', page)
+        self.assertIn("--format json", page)
+        self.assertIn("--explain-key", page)
         self.assertIn("mode: whole file", blocks[0])
         self.assertIn("mode: account partition, one account at a time", blocks[1])
         # The account exists on the right and not on the left, so it is named by

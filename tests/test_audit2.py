@@ -121,7 +121,7 @@ class BlankLines(unittest.TestCase):
             )
             left.write_bytes(text)
             right.write_bytes(text)
-            total_bytes, total_rows = budget.measure((str(left), str(right)))
+            total_bytes, total_rows, _cells = budget.measure_with_cells((str(left), str(right)))
             self.assertEqual(total_rows, 2 * rows)
             # The peak on this shape is 274.1 MiB since findings and decisions
             # moved to disk; it was 386 MiB when the guard was fitted.
