@@ -72,8 +72,14 @@ class TheEstimateCoversTheRealPeak(unittest.TestCase):
         )
         self.assertGreater(total_rows, 0)
         self.assertGreater(total_cells, 0, "the active model needs the cell count")
+        largest = (
+            budget.largest_account_cells((str(left), str(right)), "account")
+            if partitioned
+            else None
+        )
         estimate = budget.estimate_peak_bytes(
-            total_bytes, total_rows, partitioned, total_cells=total_cells
+            total_bytes, total_rows, partitioned, total_cells=total_cells,
+            largest_cells=largest,
         ) / MIB
         extra = ["--ignore-memory-guard"]
         if partitioned:

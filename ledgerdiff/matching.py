@@ -319,7 +319,7 @@ def _assign(
             "two sides, so it is refused rather than attempted. Split the file by account or "
             "by key and compare the parts"
             % (
-                (left_rows[0].key if left_rows else right_rows[0].key),
+                "|".join(left_rows[0].key if left_rows else right_rows[0].key),
                 len(left_rows),
                 len(right_rows),
                 MAX_GROUP_ROWS,

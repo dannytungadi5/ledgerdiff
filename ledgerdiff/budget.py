@@ -72,7 +72,9 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Iterable, Optional, Tuple
+from typing import Dict, Iterable, Optional, Tuple
+
+from .model import normalize_header
 
 # Measured, then multiplied by 1.2: see the table above. The floor covers the
 # 19.3 MiB a run on the 582-byte example pair really uses.
@@ -101,7 +103,7 @@ WHOLE_FILE_PER_BYTE = 1.2
 # comment used to carry belong to the fit made before findings and decisions
 # moved to disk, and are quoted here only as that history.
 WHOLE_FILE_CELL_BYTES = 105
-PARTITIONED_CELL_BYTES = 0
+PARTITIONED_CELL_BYTES = 160
 FLOOR_BYTES = 32 * 1024 * 1024
 
 MIB = 1024 * 1024
@@ -188,6 +190,68 @@ def _ledger_files(paths: Iterable[str]) -> Iterable[Path]:
             yield entry
 
 
+def largest_account_cells(
+    paths: Iterable[str], account_column: str, max_bytes: Optional[int] = None
+) -> int:
+    """The cells of the largest single account, which is the part the split holds.
+
+    The partitioned path reconciles one account at a time, so what it holds is
+    the biggest part rather than the whole file. With forty accounts a part is
+    small and the cell cost nearly disappears; with one or two, the part is
+    nearly the whole file and the width comes back. This pass reads the account
+    column of every file and adds up the cells each account value carries.
+    """
+
+    wanted = normalize_header(account_column)
+    per_account: Dict[str, int] = {}
+    for path in _ledger_files(paths):
+        _scan_accounts(Path(path), wanted, per_account, max_bytes)
+    return max(per_account.values()) if per_account else 0
+
+
+def _scan_accounts(
+    path: Path, wanted: str, per_account: Dict[str, int], max_bytes: Optional[int]
+) -> None:
+    try:
+        info = path.stat()
+    except OSError:
+        return
+    if not path.is_file():
+        return
+    if max_bytes is not None and info.st_size > max_bytes:
+        return
+    index = None
+    width = 1
+    carry = b""
+    try:
+        with open(str(path), "rb") as handle:
+            while True:
+                block = handle.read(CHUNK)
+                if not block:
+                    break
+                data = carry + block
+                carry = b""
+                if data.endswith(b"\r"):
+                    data = data[:-1]
+                    carry = b"\r"
+                normalised = data.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+                parts = normalised.split(b"\n")
+                carry = parts.pop() + carry
+                for part in parts:
+                    if not part.strip():
+                        continue
+                    cells = part.decode("utf-8", "replace").split(",")
+                    if index is None:
+                        names = [normalize_header(cell) for cell in cells]
+                        width = len(cells)
+                        index = names.index(wanted) if wanted in names else -1
+                        continue
+                    value = cells[index] if 0 <= index < len(cells) else ""
+                    per_account[value] = per_account.get(value, 0) + max(len(cells), width)
+    except OSError:
+        return
+
+
 def _scan_file(path: Path, max_bytes: Optional[int] = None) -> Tuple[int, int, int]:
     """One file in one pass: its bytes, its data rows and its cells."""
 
@@ -263,18 +327,29 @@ def estimate_peak_bytes(
     total_rows: int,
     partitioned: bool,
     total_cells: int = 0,
+    largest_cells: Optional[int] = None,
 ) -> int:
-    """The peak this pair is expected to need, from its cells, rows and bytes."""
+    """The peak this pair is expected to need, from its cells, rows and bytes.
+
+    The partitioned path holds one account's part, so its cell term is charged
+    on the largest part rather than on the whole file: forty small parts cost
+    almost nothing in cells, and one part that is nearly the whole file costs
+    what the whole file costs. ``largest_cells`` is that part's cell count,
+    measured from the account column; without it the total is used, which can
+    only over-estimate on that path.
+    """
 
     if partitioned:
         per_row, per_byte = PARTITIONED_BYTES_PER_ROW, PARTITIONED_PER_BYTE
         per_cell = PARTITIONED_CELL_BYTES
+        cells = total_cells if largest_cells is None else largest_cells
     else:
         per_row, per_byte = WHOLE_FILE_BYTES_PER_ROW, WHOLE_FILE_PER_BYTE
         per_cell = WHOLE_FILE_CELL_BYTES
+        cells = total_cells
     by_rows = per_row * max(total_rows, 0)
     by_bytes = per_byte * max(total_bytes, 0)
-    by_cells = per_cell * max(total_cells, 0)
+    by_cells = per_cell * max(cells, 0)
     return FLOOR_BYTES + int(by_rows + by_bytes + by_cells)
 
 
@@ -324,6 +399,7 @@ def check(
     available: Optional[int] = None,
     allow: bool = False,
     total_cells: int = 0,
+    largest_cells: Optional[int] = None,
 ) -> Optional[str]:
     """The refusal message for a pair that cannot fit, or None when it can.
 
@@ -335,7 +411,9 @@ def check(
         return None
     if available is None:
         return None
-    estimate = estimate_peak_bytes(total_bytes, total_rows, partitioned, total_cells)
+    estimate = estimate_peak_bytes(
+        total_bytes, total_rows, partitioned, total_cells, largest_cells=largest_cells
+    )
     if estimate <= available:
         return None
     if partitioned:
