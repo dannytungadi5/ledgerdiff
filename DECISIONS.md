@@ -308,6 +308,11 @@ The order of the findings also changes: the partition walks accounts one at a ti
 
 ## 42. Refuse the pair that cannot fit, before reading it
 
+> The estimate in this entry was replaced twice: entry 46 refitted it as a sum of
+> a row term and a byte term, and entry 48 made the guard estimate for the plan the
+> run will actually execute. The rest of this entry, what the guard does and how it
+> refuses, still describes the tool.
+
 The memory floor is real: on 300,000 rows over 40 accounts the partitioned path still peaks at 1,160.9 MiB, 27% below the whole-file path and no lower as accounts are added, because what stays in memory is the merged result and each decision holds the rows it paired. Rather than rebuild the report to stream, the tool now refuses up front a pair it cannot be expected to hold.
 
 `ledgerdiff/budget.py` turns the actual bytes and rows of the pair into an expected peak: 32 MiB, plus 2,136 bytes per row and 4.05 times the bytes on the partitioned path, and 3,090 bytes per row and 4.18 times the bytes on the whole-file path, and compares that with the memory the machine reports as free. Every term is a fit over the eight runs in the module's table times 1.2, so the estimate sits between 1.15 and 1.23 times the peak each of those runs really used; the fixed 32 MiB covers the 19.3 MiB a run on the 582-byte example pair uses. Rows are counted before anything is parsed, by walking the files for line breaks, and two directories are measured as the sum of the files in them. The check runs before any file is opened and refuses with exit 3, naming the pair's size, its rows, the cost per row and per byte, the estimate, the free memory and `--ignore-memory-guard`. That flag is the only way past it, so nothing starts and then dies halfway without the user having asked for it.
@@ -370,7 +375,7 @@ An independent read of the published build found four things, and each is closed
 
 Account names were compared under two rules. The whole-file path collapsed internal whitespace, the partition trimmed the edges only, so `ACME  CORP` was one account in one path and two in the other, and a valid pair could be reported as an account missing on one side. `records.normalize_account` is now the only rule and both paths call it before grouping, with an empty cell meaning no account in both. `tests/test_review.py::OneAccountRule` runs the same pair through both paths and asserts the two reports are equal, decision ids included.
 
-The account column was first looked for while the split was already running, so a file without it could raise inside the partition and leave an exception a caller could read as a difference. `match_by_account` now reads both headers with `csvio.read_header` before writing a part, and when either file lacks the column it falls back to the whole-file path, which reports `column_missing_in_a` or `column_missing_in_b`, names the file and exits 3. `tests/test_review.py::AccountColumn` asserts the exit code, the file name and that nothing reaches stdout.
+The account column was first looked for while the split was already running, so a file without it could raise inside the partition and leave an exception a caller could read as a difference. `match_by_account` now reads both headers with `csvio.read_header` before writing a part, and when either file lacks the column it falls back to the whole-file path, which refuses the run with exit 3 and a message naming the file and the columns it does have. The reason code for a missing column belongs to the comparison of two headers, not to a file that cannot supply the column the run was told to use. `tests/test_review.py::AccountColumn` asserts the exit code, the file name and that nothing reaches stdout.
 
 The split held one open handle per account, so a pair with thousands of accounts failed at whatever the machine's handle limit happened to be, and the memory guard does not cover that. At most 16 parts are open at once, and a part that is closed is reopened for append when its account comes round again. `tests/test_review.py::BoundedHandles` counts concurrent opens over a 200 account pair with the cap lowered to four, asserts the count never passes the cap, that every part is closed again, and that all 200 accounts still reconcile.
 
@@ -384,3 +389,54 @@ The documents were brought back to the code in the same pass. The guard formula 
 
 - Code: `ledgerdiff/records.py`, `ledgerdiff/partition.py`, `ledgerdiff/csvio.py`, `ledgerdiff/numbers.py`, `ledgerdiff/model.py`, `ledgerdiff/matching.py`, `make_how.py`
 - Tests: `tests/test_review.py`, `tests/test_how.py`, `tests/test_partition.py`, `tests/test_features.py`
+
+## 48. A suite that runs anywhere, a trail a reader can follow, and one plan per run
+
+Three things came out of a second read, plus one refactor that the second read
+made safe to do.
+
+**The default suite now runs on any machine.** `tests/` no longer imports
+`resource` at all: on Windows that import fails, and a module level failure stops
+discovery before a single test runs. The peak measurements and the margins fitted
+to them moved to `tests_heavy/`, which is outside the default discovery path and
+is run with `python3 -m unittest discover -s tests_heavy -t .`; it is skipped
+where there is no rusage and on anything that is not Linux. The conversion from
+`ru_maxrss` now happens where the value is produced, in one wrapper that knows
+kilobytes on Linux from bytes on macOS; applying the Linux conversion to a macOS
+figure reported a peak 1.024 times too large. Ordinary CLI tests state the free
+memory the guard is told about instead of reading the host's, so a red run means a
+broken contract rather than a busier machine. `tests/test_budget.py` keeps the
+guard's decision logic and checks it with injected numbers, including the case
+where the plan decides which estimate applies.
+
+**The decision trail is a contract.** `tests/test_trail.py` holds one golden pair
+with two accounts, identical and moved pairs, keys on one side only, an account
+total and the same key in both accounts. It reads the same run three ways, the
+JSON report, the text report and `--explain-key`, and asserts they name the same
+decisions for the same findings. Then it reverses the rows in both files and
+asserts the same decisions come back, and that a line a finding names is the line
+of that key in the file it names. Identity is the account and the key parts;
+nothing in the id depends on the order the rows arrived in.
+
+**An id can no longer depend on discovery order.** Eight hex digits is 32 bits,
+so two different groups can share a prefix, and the build before this one broke
+such a tie with a counter, which made the suffix depend on the order decisions
+were found. The width now grows for the whole run until every id is unique, and
+two decisions that share a whole digest are separated by a digest of the rows they
+hold, taken in a sorted order.
+
+**One plan, decided once.** The run picks its plan before anything is read:
+`whole file`, `account partition, one account at a time`, or `directory, one file
+per account`. The memory guard estimates for that plan, the reader follows it, and
+the report prints it, so an `--explain-key` run with an account column is planned
+as the whole-file read it really is and is estimated as one. The report says which
+plan it was and nothing more: the estimate is still an estimate, and this entry
+does not promise a memory bound.
+
+The reading side lost its duplication in the same pass: `read_table`,
+`scan_rows` and `read_header` share one opener, a table computes its column
+positions once, and a part carries its source file and line as data rather than
+re-deriving them.
+
+- Code: `ledgerdiff/matching.py`, `ledgerdiff/cli.py`, `ledgerdiff/report.py`, `ledgerdiff/budget.py`, `tests/support.py`, `tests_heavy/`, `demo.py`
+- Tests: `tests/test_trail.py`, `tests/test_budget.py`, `tests/test_demo.py`, `tests_heavy/test_calibration.py`, `tests_heavy/test_guard_estimate.py`, `tests_heavy/test_limits.py`, `tests_heavy/test_partition_cost.py`

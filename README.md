@@ -30,6 +30,28 @@ Run the tests with one command:
 python3 -m unittest discover -s tests -t .
 ```
 
+That command is the judge: it runs anywhere Python runs, it needs no network, no
+package and no key, and every figure it compares is stated in the test rather than
+measured from the machine, so a red run means a broken contract and not a
+different machine. The peak memory measurements and the margins fitted to them
+need a Linux rusage and are kept out of it; run them with:
+
+```
+python3 -m unittest discover -s tests_heavy -t .
+```
+
+## Demo, one command
+
+```
+python3 demo.py
+```
+
+It writes two small ledgers to a temporary directory, runs the tool on them twice,
+and prints each command with the output it really produced: once as a whole-file
+read, once with `--account-column`, where the same pair is reconciled one account
+at a time. [`DEMO.md`](DEMO.md) is that transcript, and `tests/test_demo.py`
+re-runs the demo and fails when the page stops matching.
+
 <!-- evidence:tests:start -->
 
 320 tests, about 151 seconds.
@@ -86,7 +108,7 @@ Each of these either has a flag or appears in the report as a repair.
 - **Fuzzy keys.** Keys are compared after trimming and collapsing whitespace. There is no other normalisation.
 - **Exact arithmetic has a stated domain.** Amounts are exact decimals below 1e30 with at most 30 decimal places, and totals are exact up to 80 significant digits, which covers a million rows of the largest amount. Inside that domain nothing is rounded, converted to float or normalised through a precision-limited operation; outside it an amount is refused as `amount_out_of_range` rather than rounded. The earlier build was exact only to 28 significant digits: beyond that a fingerprint or an account total could round silently. Every number in this README is inside the exact domain, so none of them moved when the policy was pinned.
 - **Input size.** Each file is capped at 64 MiB, 1,000,000 data rows and 1 MiB per field by default; anything above exits 3 with the limit named, and `--max-bytes` / `--max-rows` move the caps. **Those are limits on what the tool accepts, not on the memory it needs.** With `--account-column` the two files are walked once each, split by account, and reconciled one account at a time, so peak memory no longer follows the size of both files at once. What it follows then is the merged result: one decision per key group, holding the rows that pair. That is the floor both paths share, and a pair whose keys are nearly all distinct still costs memory in proportion to its rows. On the pair measured for `DECISIONS.md`, 300,000 rows over 40 accounts, the partitioned path peaked at 1,160.9 MiB against 1,588.9 MiB for the whole-file path, 27% less, and adding accounts from there does not lower it further because the floor is the result and not the input. The 123 MiB figure in the results table is one recorded benchmark of a 0.64 MB pair, not a ceiling. What each mode holds, stated exactly: the whole-file path holds the records of both files and the merged result; the partitioned path holds one account's two parts and the merged result, and at most 16 parts open at once, which is a limit on handles and not on memory.
-- **The memory guard.** Before any file is read, the tool estimates the peak from the actual size of the input, compares it with the memory the machine reports as free, and refuses with exit 3 when the estimate does not fit. The estimate takes the larger of two measured terms, the bytes read and the rows parsed, because a ledger of very short rows costs about 6.6 KiB per row and only 16 bytes of file: an estimate built from bytes alone was 2.1 times too low on such a pair. Rows are counted the way the reader reads them, so a bare carriage return ends a line and a line of nothing but spaces is not a row. A device, a pipe or a socket is never opened by the count; the reader refuses it a moment later with its own message. Two directories are measured as the sum of the files in them. The message carries the pair's size, its rows, the cost per row, the estimate and the free memory, and names `--ignore-memory-guard`, which is the only way past it. If the run still runs out of memory, it stops with exit 3 and a message instead of a traceback, and prints no partial report. The costs are measured, not guessed, and are stated in `ledgerdiff/budget.py` with the runs they came from. The estimate is a sum of two measured terms, about 2,575 bytes per row plus 3.5 times the bytes on the whole-file path and 1,780 bytes per row plus 3.4 times the bytes on the partitioned path, and both carry a margin of 1.2. On every shape measured the estimate sits between 1.15 and 1.23 times the peak the run really used, and none sits below it. So the risk this guard carries is a refusal of a pair that might have fitted, not a run that is accepted and then dies; `--ignore-memory-guard` is how a user takes that decision back. A machine that cannot report its free memory is not guarded at all. **What the guard does not cover**, stated exactly: the free memory it compares against is what the machine reports as available, which is the host's view, so inside a container or under an address space limit the real ceiling can be lower than that number and a pair the guard accepts can still fail there; it does not count open handles or the number of accounts, and it does not model the partition's parts; and it is not a promise that a large input succeeds, because a pair whose keys are nearly all distinct still pays for its result however it is read.
+- **The memory guard.** Before any file is read, the tool estimates the peak from the actual size of the input, compares it with the memory the machine reports as free, and refuses with exit 3 when the estimate does not fit. The estimate takes the larger of two measured terms, the bytes read and the rows parsed, because a ledger of very short rows costs about 6.6 KiB per row and only 16 bytes of file: an estimate built from bytes alone was 2.1 times too low on such a pair. Rows are counted the way the reader reads them, so a bare carriage return ends a line and a line of nothing but spaces is not a row. A device, a pipe or a socket is never opened by the count; the reader refuses it a moment later with its own message. Two directories are measured as the sum of the files in them. The message carries the pair's size, its rows, the cost per row, the estimate and the free memory, and names `--ignore-memory-guard`, which is the only way past it. If the run still runs out of memory, it stops with exit 3 and a message instead of a traceback, and prints no partial report. The costs are measured, not guessed, and are stated in `ledgerdiff/budget.py` with the runs they came from. The estimate is a sum of two measured terms, about 2,575 bytes per row plus 3.5 times the bytes on the whole-file path and 1,780 bytes per row plus 3.4 times the bytes on the partitioned path, and both carry a margin of 1.2. On every shape measured the estimate sits between 1.15 and 1.23 times the peak the run really used, and none sits below it; on the densest shape measured here, 16 bytes of file per row, the estimate was 1.20 times the peak. A machine with a different allocator can sit closer than that, which is why this is a fit to measurements rather than a bound. So the risk this guard carries is a refusal of a pair that might have fitted, not a run that is accepted and then dies; `--ignore-memory-guard` is how a user takes that decision back. A machine that cannot report its free memory is not guarded at all. **What the guard does not cover**, stated exactly: the free memory it compares against is what the machine reports as available, which is the host's view, so inside a container or under an address space limit the real ceiling can be lower than that number and a pair the guard accepts can still fail there; it does not count open handles or the number of accounts, and it does not model the partition's parts; and it is not a promise that a large input succeeds, because a pair whose keys are nearly all distinct still pays for its result however it is read.
 - **Non CSV input.** Delimited text only.
 - **Timezone names.** `UTC`, `GMT` and numeric offsets are understood. A named zone, meaning a region name instead of an offset, makes the date unparseable and the row is reported.
 - **Numeric dates with no evidence.** If every numeric date in a file has both parts at 12 or below, the file cannot say whether it is day first or month first. LedgerDiff assumes day first and flags every such cell with `ambiguous_date_order`. `--date-order mdy` changes the assumption.
@@ -104,6 +126,9 @@ tests/corpus/ seven malformed ledgers used as fuzz seeds
 examples/     the two ledgers used in the output below
 verify.py     one command that runs the suite and the example checks
 benchmark.py  one command that builds a pair of ledgers and times a run
+demo.py       one command that runs the tool twice and prints what it printed
+DEMO.md       that transcript, regenerated from the run
+tests_heavy/  the peak memory tests, which need a Linux rusage
 fuzz.py       one command that mutates the corpus and counts crashes
 record_evidence.py  runs the four commands above and writes evidence.json
 render_evidence.py  renders evidence.json into README.md and RESULTS.md
@@ -302,6 +327,7 @@ There is a test class per attack. The tool is expected to explain the case or re
 ```
 ledgerdiff 0.1.0
 comparing examples/ledger_a.csv with examples/ledger_b.csv
+mode: whole file
 key: id, amount: amount, date: date
 tolerance: absolute 0, boundary included
 date comparison: day granularity
@@ -365,6 +391,25 @@ Summary: 5 row(s) matched, 4 difference(s), 1 note(s), exit code 1
 ## AI tools
 
 Development was assisted by AI tooling. The owner set the requirements and the design decisions, reviewed the code, and can explain every part of it. The tool itself calls no external service, ships no model, and has no network code.
+
+### How the assisted output is reviewed
+
+Nothing in this repository is published because it reads well. Every claim has to
+survive a check that fails loudly:
+
+- Each behaviour named in this README has a named test, and the test is the name
+  of the case, so a claim without a test is a claim this README does not make.
+- `verify.py` runs the suite, reconciles the example ledgers, throws a hostile
+  input at the CLI, compares the example block above with what the command prints
+  today, and checks the recorded run still describes this tree.
+- The published numbers are not typed. `record_evidence.py` writes them from one
+  run on a clean checkout of the commit that publishes them, and `verify.py`
+  fails when the documents and the record disagree.
+- Independent reads of the code have found real defects, and each one is fixed in
+  the code with a test that fails without the fix. `DECISIONS.md` records what was
+  found and what changed.
+- What is not covered is written down rather than left out: the known limits, the
+  cases the tool does not handle, and what the evidence does not prove.
 
 ## License
 
