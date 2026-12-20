@@ -278,3 +278,12 @@ The same change narrows three claims in the README to what the code and the work
 
 - Code: `ledgerdiff/matching.py` (`_stamp_decision`, `_link_decisions`, `explain_decision`), `ledgerdiff/report.py` (`_decision_lines`)
 - Tests: `tests/test_features.py::GroupFindingOwnership`
+
+## 40. Per-account totals in one pass, and decisions compared by identity
+
+Two quadratic costs sat in the reconciliation path, and neither showed up on the single-account benchmark. The balance check walked every record once per account, and the pass that links findings to decisions asked `decision not in chosen`, which compares whole `KeyDecision` objects including their pair lists. On a 100000-row pair with 40 accounts that came to 94 seconds, against 13.7 for the same size without an account column. Both are now linear: per-account rows and totals are built in one dictionary pass per side, and the linking pass dedupes by object identity.
+
+Measured on the same 100000-row, 40-account fixture: 94.05 s before, 13.75 s after, with the same matched count and the same 4054 differences.
+
+- Code: `ledgerdiff/findings.py` (`_side_totals`, `_balance_findings`, `_account_presence_findings`), `ledgerdiff/matching.py` (`_link_decisions`)
+- Tests: `tests/test_accounts.py::ManyAccounts`, `tests/test_features.py::AccountIdentity`

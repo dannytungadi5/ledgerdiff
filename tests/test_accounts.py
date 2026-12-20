@@ -111,3 +111,48 @@ class AccountTest(TempDirTestCase):
 
 if __name__ == "__main__":  # pragma: no cover
     unittest.main()
+
+
+class ManyAccounts(unittest.TestCase):
+    """Per-account totals are one pass, and stay right with many accounts."""
+
+    def test_every_account_is_totalled_once(self):
+        import tempfile
+        from pathlib import Path
+
+        from ledgerdiff.cli import main
+        from contextlib import redirect_stdout, redirect_stderr
+        import io, json
+
+        accounts = ["AC-%03d" % index for index in range(12)]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            left_lines = ["id,account,amount,date"]
+            right_lines = ["id,account,amount,date"]
+            for index in range(200):
+                account = accounts[index % len(accounts)]
+                key = "TX-%04d" % index
+                amount = "%d.00" % (10 + index)
+                left_lines.append("%s,%s,%s,2026-01-%02d" % (key, account, amount, 1 + index % 28))
+                right_lines.append("%s,%s,%s,2026-01-%02d" % (key, account, amount, 1 + index % 28))
+            right_lines[1] = right_lines[1].replace("10.00", "5.00")
+            left = root / "a.csv"
+            right = root / "b.csv"
+            left.write_text("\n".join(left_lines) + "\n", encoding="utf-8")
+            right.write_text("\n".join(right_lines) + "\n", encoding="utf-8")
+            out = io.StringIO()
+            with redirect_stdout(out), redirect_stderr(io.StringIO()):
+                code = main(
+                    [str(left), str(right), "--account-column", "account", "--format", "json"]
+                )
+            payload = json.loads(out.getvalue())
+        self.assertEqual(code, 1)
+        balances = [
+            finding
+            for finding in payload["differences"] + payload["notes"]
+            if finding["code"].startswith("balance_")
+        ]
+        self.assertEqual(len(balances), len(accounts), "one total per account, no repeats")
+        mismatched = [finding for finding in balances if finding["code"] == "balance_mismatch"]
+        self.assertEqual(len(mismatched), 1)
+        self.assertEqual(mismatched[0]["detail"]["delta"], "5.00")
