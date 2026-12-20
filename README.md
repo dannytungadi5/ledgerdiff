@@ -84,12 +84,12 @@ Each of these either has a flag or appears in the report as a repair.
 - **Fuzzy keys.** Keys are compared after trimming and collapsing whitespace. There is no other normalisation.
 - **Exact arithmetic has a stated domain.** Amounts are exact decimals below 1e30 with at most 30 decimal places, and totals are exact up to 80 significant digits, which covers a million rows of the largest amount. Inside that domain nothing is rounded, converted to float or normalised through a precision-limited operation; outside it an amount is refused as `amount_out_of_range` rather than rounded. The earlier build was exact only to 28 significant digits: beyond that a fingerprint or an account total could round silently. Every number in this README is inside the exact domain, so none of them moved when the policy was pinned.
 - **Input size.** Each file is capped at 64 MiB, 1,000,000 data rows and 1 MiB per field by default; anything above exits 3 with the limit named, and `--max-bytes` / `--max-rows` move the caps. **Those are limits on what the tool accepts, not on the memory it needs.** With `--account-column` the two files are walked once each, split by account, and reconciled one account at a time, so peak memory no longer follows the size of both files at once. What it follows then is the merged result: one decision per key group, holding the rows that pair. That is the floor both paths share, and a pair whose keys are nearly all distinct still costs memory in proportion to its rows. On the pair measured for `DECISIONS.md`, 300,000 rows over 40 accounts, the partitioned path peaked at 1,160.9 MiB against 1,588.9 MiB for the whole-file path, 27% less, and adding accounts from there does not lower it further because the floor is the result and not the input. The 123 MiB figure in the results table is one recorded benchmark of a 0.64 MB pair, not a ceiling.
-- **The memory guard.** Before any file is read, the tool estimates the peak from the actual size of the two files, compares it with the memory the machine reports as free, and refuses with exit 3 when the estimate does not fit. The message carries the pair's size, the factor, the estimate and the free memory, and names `--ignore-memory-guard`, which is the only way past it: nothing is run silently and then lost halfway. The factor is measured, not guessed, and it is stated in `ledgerdiff/budget.py` with the runs it came from. Two limits are worth knowing: a machine that cannot report its free memory is not guarded at all, and the estimate carries a margin over the largest run measured, so it refuses a pair that might have fitted as readily as one that would not.
+- **The memory guard.** Before any file is read, the tool estimates the peak from the actual size of the input, compares it with the memory the machine reports as free, and refuses with exit 3 when the estimate does not fit. The estimate takes the larger of two measured terms, the bytes read and the rows parsed, because a ledger of very short rows costs about 6.6 KiB per row and only 16 bytes of file: an estimate built from bytes alone was 2.1 times too low on such a pair. Two directories are measured as the sum of the files in them. The message carries the pair's size, its rows, the cost per row, the estimate and the free memory, and names `--ignore-memory-guard`, which is the only way past it. If the run still runs out of memory, it stops with exit 3 and a message instead of a traceback, and prints no partial report. The costs are measured, not guessed, and are stated in `ledgerdiff/budget.py` with the runs they came from. Two limits are worth knowing: a machine that cannot report its free memory is not guarded at all, and the estimate carries a margin over the largest run measured, so it refuses a pair that might have fitted as readily as one that would not.
 - **Non CSV input.** Delimited text only.
 - **Timezone names.** `UTC`, `GMT` and numeric offsets are understood. A named zone, meaning a region name instead of an offset, makes the date unparseable and the row is reported.
 - **Numeric dates with no evidence.** If every numeric date in a file has both parts at 12 or below, the file cannot say whether it is day first or month first. LedgerDiff assumes day first and flags every such cell with `ambiguous_date_order`. `--date-order mdy` changes the assumption.
 - **Ambiguous thousands separators.** A value like `1.234` is a decimal point in one convention and a thousands separator in another. The file convention decides; when the file gives no evidence the value is read as a decimal point and flagged `ambiguous_separator`. `--decimal-separator` and `--thousands-separator` force a convention.
-- **Large duplicate groups.** More than 7 rows for the same key on either side switches to greedy pairing and is flagged `large_group_greedy`.
+- **Large duplicate groups.** More than 7 rows for the same key remain on either side after identical rows are paired: those switch to greedy pairing and are flagged `large_group_greedy`. Eight identical rows therefore do not raise the note, because identical rows pair first.
 - **Ambiguity is reported, not resolved.** When two pairings explain a key equally well, `ambiguous_pairing` shows the alternative and the tool does not choose further.
 
 ## How it is laid out
@@ -130,7 +130,7 @@ The full list with the code and the test behind each one is in `DECISIONS.md`.
 3. Rows that share a key are paired by cost, never by their position in the file: an exact match on amount and date first, then an amount match, then a date match, then the smallest relative difference. Identical rows pair before anything else, so duplicates cannot shift the pairing of the rows around them.
 4. When two pairings explain a key equally well, the report says `ambiguous_pairing` and shows the alternative.
 5. Only the key, amount and date columns decide the result by default. Any other column is ignored unless it is named with `--compare` or every column is taken with `--compare-all`; a `--compare` column that does not exist in both files exits with code 3.
-6. A key group with more than 7 rows on either side uses greedy pairing and is flagged `large_group_greedy`.
+6. A key group with more than 7 rows still unpaired on either side, after identical rows have been paired, uses greedy pairing and is flagged `large_group_greedy`.
 7. `--date-order dmy` or `--date-order mdy` forces the reading of ambiguous numeric dates, and the report says which order was used.
 
 ## Cross-key duplicates
@@ -185,10 +185,10 @@ Two guarantees come with it. The export carries the per-side number conventions,
 
 | Code | Meaning |
 | ---- | ------- |
-| 0 | the two files reconcile, no difference outside tolerance |
+| 0 | the two files reconcile, no difference outside tolerance; a row whose account cell is empty is grouped with the other empty cells and reported as a note, not as a difference |
 | 1 | at least one difference was found |
 | 2 | the command line was wrong (bad option, missing `--rel-cap`) |
-| 3 | an input file could not be read as a ledger (missing, empty, no amount column, larger than the read limits, or a row whose amount or date cannot be converted at all, including a blank amount cell, which is reported as `empty_amount`), or the pair is larger than this machine can be expected to hold and `--ignore-memory-guard` was not passed |
+| 3 | an input file could not be read as a ledger (missing, empty, no amount column, larger than the read limits, or a row whose amount or date cannot be converted at all, including a blank amount cell, which is reported as `empty_amount`), or the pair is larger than this machine can be expected to hold and `--ignore-memory-guard` was not passed, or the run itself ran out of memory and stopped rather than print a partial report |
 | 4 | the report could not be written (a closed pipe, a full disk, any failed write or flush) |
 
 Code 4 is about the output stream, never about the ledgers: the reconciliation may have succeeded, and nothing about the input is implied.
@@ -210,13 +210,13 @@ Code 3 wins over code 1: a file with a row that cannot be converted is reported 
 
 ## Reasons in the report
 
-Differences: `only_in_a`, `only_in_b`, `amount_outside_tolerance`, `date_mismatch`, `duplicate_count_mismatch`, `field_mismatch`, `missing_key`, `missing_account`, `balance_mismatch`, `account_missing_in_a`, `account_missing_in_b`, `unparseable_amount`, `unparseable_date`, `column_missing_in_a`, `column_missing_in_b`, `column_missing_in_file`.
+Differences: `only_in_a`, `only_in_b`, `amount_outside_tolerance`, `date_mismatch`, `duplicate_count_mismatch`, `field_mismatch`, `missing_key`, `balance_mismatch`, `account_missing_in_a`, `account_missing_in_b`, `unparseable_amount`, `unparseable_date`, `column_missing_in_a`, `column_missing_in_b`, `column_missing_in_file`.
 
 Columns that are not compared are named in the report under `not compared:`, and in JSON under `summary.ignored_columns`, so a column never disappears from the result without saying so. Columns are matched on a canonical form of the header, so `Note`, `note` and ` NOTE ` are the same column and the report shows the spelling of the file it came from.
 
 With `--compare-all` the compared set is the union of both headers: a column that exists on only one side is a `column_missing_in_a` or `column_missing_in_b` difference rather than a silent skip. In directory mode the same rule is applied per file: a column that other files carry but one account file does not is `column_missing_in_file`, naming that file, and the rows of that file are left out of the value comparison for that column instead of being compared against an empty cell.
 
-Notes, which explain something without changing the exit code: `within_tolerance`, `date_timezone_conflict`, `naive_assumed_utc`, `day_precision`, `duplicate_exact`, `duplicate_field_order`, `ambiguous_pairing`, `large_group_greedy`, `balance_ok`, `balance_skipped`, `possible_double_post`.
+Notes, which explain something without changing the exit code: `within_tolerance`, `date_timezone_conflict`, `naive_assumed_utc`, `day_precision`, `duplicate_exact`, `duplicate_field_order`, `ambiguous_pairing`, `large_group_greedy`, `balance_ok`, `balance_skipped`, `possible_double_post`, `empty_account`.
 
 Reader repairs, shown per file: `bom`, `crlf`, `cr`, `blank_line`, `mixed_delimiters`, `row_delimiter_override`, `unterminated_quote`, `stray_quote`, `text_after_quote`, `embedded_newline`, `nul_byte`, `short_row`, `long_row`, `duplicate_header`, `empty_header`, `encoding_cp1252`, `encoding_replaced`.
 
@@ -355,7 +355,7 @@ Decisions: 7
 Summary: 5 row(s) matched, 4 difference(s), 1 note(s), exit code 1
 ```
 
-`--format json` returns the same findings as structured data, including the reader repairs per file and the exit code the run would produce. Its `summary` keeps two different things apart: `summary.codes` counts finding codes, one key per reason that appeared, so its numbers add up to the differences and notes; `summary.counters` holds pairing counts that are not reasons at all, `paired` (rows paired after a cost comparison) and `identical_pairs` (rows that matched exactly). `summary.matched` is the total of both, and `summary.compared_columns` / `summary.ignored_columns` say which columns the verdict covered.
+`--max-findings` limits the text report only: the count of rows printed under Differences and Notes. The JSON report always carries every finding, because a machine reading it should not have to know how the text was trimmed. `--format json` returns the same findings as structured data, including the reader repairs per file and the exit code the run would produce. Its `summary` keeps two different things apart: `summary.codes` counts finding codes, one key per reason that appeared, so its numbers add up to the differences and notes; `summary.counters` holds pairing counts that are not reasons at all, `paired` (rows paired after a cost comparison) and `identical_pairs` (rows that matched exactly). `summary.matched` is the total of both, and `summary.compared_columns` / `summary.ignored_columns` say which columns the verdict covered.
 
 ## AI tools
 

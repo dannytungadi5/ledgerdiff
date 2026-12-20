@@ -316,3 +316,20 @@ The tests keep the estimate honest in both directions. `tests/test_budget.py::Th
 
 - Code: `ledgerdiff/budget.py`, `ledgerdiff/cli.py` (`--ignore-memory-guard`)
 - Tests: `tests/test_budget.py::TheEstimate`, `tests/test_budget.py::TheRefusal`
+
+## 43. Ten things an independent read found, and what each one changed
+
+The memory guard counted bytes, and bytes are not the cost. A ledger of very short rows costs about 6.6 KiB per row and only about 16 bytes of file, so on a dense pair the estimate came out 2.1 times below the real peak: 188 MiB estimated against 386 MiB measured. The estimate now takes the larger of two measured terms, `86 or 63 times the bytes` and `7168 or 4608 bytes per row`, plus the 32 MiB floor, and it counts rows by walking the files for line breaks before anything is parsed. `tests/test_audit.py::TheEstimateCountsRows` builds a pair of 16-byte rows and asserts the estimate stays above the 386 MiB that pair really needs, and that the same pair is refused when the machine is said to have 256 MiB. Two directories are now measured as the sum of the files in them, which the guard previously skipped entirely.
+
+Running out of memory printed a traceback and exited 1, or exited 120 under a hard address-space limit. `main` now catches `MemoryError`, prints nothing on stdout, and exits 3 with a message that says the pair did not fit, that nothing partial was reported, and that `--ignore-memory-guard` cannot make memory appear. `tests/test_audit.py::MemoryThatRunsOut` reproduces the audit's exact case under `ulimit -v 300000` and asserts exit 3 without a traceback.
+
+Two identical files with one empty account cell exited 1 with two differences, one per side, while the balance check said the `<no account>` group agreed. An empty account cell is not a defect in the row: the row keeps no account, is grouped with the other empty cells, and the run now says once, as a note, how many rows that group holds on each side. `tests/test_audit.py::AnEmptyAccountCell` asserts exit 0 on identical files and exactly one note. The `missing_account` reason is gone from the vocabulary; `empty_account` is a note.
+
+A side with a header and no data rows exited 3, so the tool could not answer the question a reviewer asks first: every row of A is missing from B. `read_table` now returns a table with no rows, and the run answers with `only_in_a` and `account_missing_in_b`. An empty file, a file with no header at all, and an unreadable file still exit 3.
+
+Column names and paths from the input reached stderr unescaped, so a header containing an ANSI sequence moved the cursor and an `.xlsx` printed its first bytes. The escaping the report already used now lives in `model.py` and every message that carries input goes through it. The message for a column that was not found also names the flag that fixes it, `--key`, `--amount`, `--date`, `--account-column` or `--compare`, so a reader is not left at exit 3 with no next step. `tests/test_audit.py::MessagesCarryNoControlBytes` and `::TheMessageNamesTheFlag` hold both.
+
+`--max-findings` trims the text report and never the JSON, which is the right split but was undocumented; the README now says so and a test pins it. The account-missing message said "no file in b" in single-file mode, where there are no per-account files; it says "no rows in b" now, which is true in both modes. And the README claimed that more than 7 rows for a key switches to greedy pairing, when in fact identical rows are paired first and only the rows that remain are counted; the sentence now says that.
+
+- Code: `ledgerdiff/budget.py`, `ledgerdiff/cli.py`, `ledgerdiff/model.py`, `ledgerdiff/records.py`, `ledgerdiff/csvio.py`, `ledgerdiff/matching.py`, `ledgerdiff/findings.py`, `ledgerdiff/report.py`
+- Tests: `tests/test_audit.py`, `tests/test_budget.py`, `tests/test_accounts.py`, `tests/test_csv_reader.py`, `tests/test_hostile.py`, `tests/test_features.py`, `tests/test_partition.py`
