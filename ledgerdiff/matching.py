@@ -460,15 +460,11 @@ def _double_post_findings(
     return findings
 
 
-def match(
-    left: Prepared, right: Prepared, config: MatchConfig, presence: bool = True
-) -> MatchResult:
+def match(left: Prepared, right: Prepared, config: MatchConfig) -> MatchResult:
     """Reconcile two prepared tables.
 
-    ``presence`` controls the account presence findings. A partition runs the
-    match one account at a time, where every account looks missing from the
-    other side, so those findings are decided once over the whole account set
-    instead of per part.
+    Account presence findings are decided here, over the whole account set,
+    because one account can only be missing relative to all the others.
     """
 
     result = MatchResult()
@@ -509,12 +505,9 @@ def match(
         stats[finding.code] += 1
 
     has_accounts = bool(config.account_column)
-    if presence:
-        presence_findings, missing_in_b, missing_in_a = _account_presence_findings(
-            left, right, include_missing=has_accounts
-        )
-    else:
-        presence_findings, missing_in_b, missing_in_a = [], set(), set()
+    presence_findings, missing_in_b, missing_in_a = _account_presence_findings(
+        left, right, include_missing=has_accounts
+    )
     for finding in presence_findings:
         result.findings.append(finding)
         stats[finding.code] += 1
