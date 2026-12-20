@@ -30,7 +30,7 @@ python3 -m unittest discover -s tests -t .
 
 <!-- evidence:tests:start -->
 
-258 tests, about 21 seconds.
+261 tests, about 21 seconds.
 
 <!-- evidence:tests:end -->
 
@@ -50,18 +50,18 @@ The table below is generated from `evidence.json`, which one run wrote, so it ca
 
 The fingerprint covers every file git reports in the checkout, except three: `README.md` and `RESULTS.md`, which are rendered from the record, and `evidence.json`, which carries the fingerprint. Those three are outside it on purpose, so the fingerprint of the commit that publishes the numbers equals the fingerprint of the commit they were measured on. `python3 record_evidence.py --fingerprint` prints the fingerprint of any checkout, and `python3 verify.py` fails when the recorded commit is not in the history of the tree it is run on, or when the fingerprint has moved.
 
-What that does not prove, stated plainly: the suite count is re-run by `verify.py`, but the benchmark, the fuzz run and their timings are values from the record, not re-measured on the spot; the CI workflow runs the same four commands on the same tree, and its runs are linked in `RESULTS.md`. A decision id proves the identity of a key group across runs, not that the contents of that group are unchanged. Byte-identical output under shuffled rows is checked for the cases in the suite, not proven for every input.
+What that does not prove, stated plainly. The fingerprint proves the covered content is equal, not that the three excluded files are identical. The `clean` flag is what the recorder observed about its own working tree, not an observation of the historical checkout. The number checks cover the generated result block only: a number typed elsewhere in this README is not checked by them. `verify.py` re-runs the suite, but the benchmark, the fuzz run and their timings are values from the record, not re-measured on the spot, and the CI workflow does not run the benchmark at all; its runs are linked in `RESULTS.md`. A decision id proves the identity of a key group across runs, not that the contents of that group are unchanged. Byte-identical output under shuffled rows is checked for the cases in the suite, not proven for every input.
 
 <!-- evidence:table:start -->
 
 | Item | Command | What the last run measured |
 | ---- | ------- | -------------------------- |
-| Test suite | `python3 -m unittest discover -s tests -t .` | 258 discovered, 258 ran, 258 passed, 0 failed, 0 errors, 0 skipped, 21.474 s |
-| Self verification | `python3 verify.py` | 6/6 checks passed, 0 failed, 258 tests ran |
-| Benchmark | `python3 benchmark.py` | 20000 rows against 19626 rows, 1197 differences, 2.309 s, peak memory 122.8 MiB |
-| Fuzz run | `python3 fuzz.py --cases 300` | 300 cases from 7 corpus files, 0 crashes, 0 timeouts, 16.491 s |
+| Test suite | `python3 -m unittest discover -s tests -t .` | 261 discovered, 261 ran, 261 passed, 0 failed, 0 errors, 0 skipped, 20.950 s |
+| Self verification | `python3 verify.py` | 6/6 checks passed, 0 failed, 261 tests ran |
+| Benchmark | `python3 benchmark.py` | 20000 rows against 19626 rows, 1197 differences, 2.307 s, peak memory 122.6 MiB |
+| Fuzz run | `python3 fuzz.py --cases 300` | 300 cases from 7 corpus files, 0 crashes, 0 timeouts, 16.077 s |
 
-Measured on 2026-12-20, 09:13 to 09:15 UTC, Python 3.10.12, on the tree with fingerprint `78344c7c93679d03f641b1ad5a45532063a33a02`, taken from commit `e45f3a870952` with a clean working tree.
+Measured on 2026-12-20, 09:31 to 09:33 UTC, Python 3.10.12, on the tree with fingerprint `dd1ed393c64c8abc1f2becc2362ff9f84e24107e`, taken from commit `ca2eef2af045` with 3 file(s) changed on top of it, which are the files this page was published with.
 
 <!-- evidence:table:end -->
 
@@ -83,7 +83,7 @@ Each of these either has a flag or appears in the report as a repair.
 - **Currency conversion.** Amounts are compared as plain numbers. `--compare currency` compares a currency column as text.
 - **Fuzzy keys.** Keys are compared after trimming and collapsing whitespace. There is no other normalisation.
 - **Exact arithmetic has a stated domain.** Amounts are exact decimals below 1e30 with at most 30 decimal places, and totals are exact up to 80 significant digits, which covers a million rows of the largest amount. Inside that domain nothing is rounded, converted to float or normalised through a precision-limited operation; outside it an amount is refused as `amount_out_of_range` rather than rounded. The earlier build was exact only to 28 significant digits: beyond that a fingerprint or an account total could round silently. Every number in this README is inside the exact domain, so none of them moved when the policy was pinned.
-- **Input size.** Both files are read into memory. Each file is capped at 64 MiB, 1,000,000 data rows and 1 MiB per field by default; anything above exits 3 with the limit named, and `--max-bytes` / `--max-rows` move the caps.
+- **Input size.** Both files are read into memory. Each file is capped at 64 MiB, 1,000,000 data rows and 1 MiB per field by default; anything above exits 3 with the limit named, and `--max-bytes` / `--max-rows` move the caps. **Those are limits on what the tool accepts, not on the memory it needs.** Measured peak memory is about 178 times the bytes of one file, so a pair at the 64 MiB cap would need roughly 11 GiB: the cap does not promise that such a pair fits in memory. The 123 MiB figure in the results table is one recorded benchmark of a 0.64 MB pair, not a ceiling. Until the reader partitions by account, keep the files well under the cap on a small machine.
 - **Non CSV input.** Delimited text only.
 - **Timezone names.** `UTC`, `GMT` and numeric offsets are understood. A named zone, meaning a region name instead of an offset, makes the date unparseable and the row is reported.
 - **Numeric dates with no evidence.** If every numeric date in a file has both parts at 12 or below, the file cannot say whether it is day first or month first. LedgerDiff assumes day first and flags every such cell with `ambiguous_date_order`. `--date-order mdy` changes the assumption.
@@ -229,8 +229,10 @@ Every key group is one decision, and the report gives it an id such as `d36e78f8
 
 - The text report prints each decision's pairs, its identical count and its leftover rows under `Decisions`, and every finding line carries `decision=<id>`.
 - The JSON report gives each decision `decision_id`, each pair an `identical` flag, and each finding `decision_id` or, for a finding that covers several groups, `decision_ids`.
-- An aggregate finding names what it covers: `balance_mismatch` and `balance_ok` carry the ids of every decision for that account, and a duplicate finding carries the id of the group it belongs to. A finding about a column names the column and the side, because a column is not a key group.
-- `--explain-key` accepts a key, an account or a decision id, and explains an account's total difference as well as its groups. An empty key is a real query: it explains the rows whose key cell is blank, which are unreadable rows rather than a pairing.
+- A finding about a group carries that group's id from the moment it is created, so a duplicate or field-order finding cannot be attributed to another group whose flattened key text happens to match.
+- An aggregate finding names what it covers: `balance_mismatch` and `balance_ok` carry the ids of every decision for that account. A finding about a column names the column and the side, because a column is not a key group.
+- What the references do not cover, stated exactly: a row with a missing account or a missing key is an unreadable row, reported in `bad_rows` with its file, line and problems, and it has no decision id because it was never paired; `explain` lists it under the key or account it names. A column finding has no decision id for the same reason. Those are the only findings that carry no reference.
+- `--explain-key` accepts a key, an account or a decision id, states which kind it resolved, and explains an account's total difference as well as its groups. When one token matches more than one kind, it says so and explains every match instead of letting the first namespace win. An empty key is a real query: it explains the rows whose key cell is blank, which are unreadable rows rather than a pairing.
 
 ## Edge cases, by name
 

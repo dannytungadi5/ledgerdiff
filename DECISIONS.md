@@ -269,3 +269,12 @@ The first version of the record described the machine it ran on, not a published
 
 - Code: `record_evidence.py` (`provenance`), `verify.py` (`_check_evidence_matches_tree`)
 - Tests: `python3 verify.py` (`evidence vs this tree`)
+
+## 39. A group finding knows its group, and a selector says what it resolved
+
+Two attribution holes came out of a review. First, a duplicate or field-order finding was linked to a decision in a later pass by matching the flattened key text, and the flattened text is not unique, so a finding from one group could name two decisions and show up when a different group was explained. Those findings now carry their decision from the moment they are created. Second, `--explain-key` resolved id, then account, then key, so an account selector could hide a transaction that happened to share the key. The selector now reports `ambiguous` and explains every match instead of letting the first namespace win.
+
+The same change narrows three claims in the README to what the code and the workflow do: a row with a missing account or key is an unreadable row with no decision id, a column finding has no decision id, the generated number checks cover the results block only, and the CI workflow does not run the benchmark. The input limits are also labelled as limits on what the tool accepts rather than on the memory it needs, next to the measured ratio.
+
+- Code: `ledgerdiff/matching.py` (`_stamp_decision`, `_link_decisions`, `explain_decision`), `ledgerdiff/report.py` (`_decision_lines`)
+- Tests: `tests/test_features.py::GroupFindingOwnership`

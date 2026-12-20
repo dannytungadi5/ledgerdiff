@@ -743,3 +743,83 @@ class CompositeKeys(unittest.TestCase):
                 )
                 self.assertEqual(code, 0)
                 self.assertIn("selector: %s" % label, out)
+
+
+class GroupFindingOwnership(unittest.TestCase):
+    """A finding about a group names that group, even when key text collides."""
+
+    def _files(self, root: Path):
+        left = _write(
+            root / "a.csv",
+            "account,ref,amount,date\n"
+            "A|B,C,10,2026-01-01\n"
+            "A|B,C,10,2026-01-01\n"
+            "A,B|C,20,2026-01-02\n",
+        )
+        right = _write(
+            root / "b.csv",
+            "account,ref,amount,date\n"
+            "A|B,C,10,2026-01-01\n"
+            "A,B|C,20,2026-01-02\n",
+        )
+        return left, right
+
+    def test_a_duplicate_finding_belongs_to_one_group(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            left, right = self._files(Path(tmp))
+            code, out, _ = _run(
+                [str(left), str(right), "--key", "account,ref", "--format", "json"]
+            )
+            payload = json.loads(out)
+            duplicate = [
+                finding
+                for finding in payload["differences"]
+                if finding["code"] == "duplicate_count_mismatch"
+            ]
+            self.assertEqual(len(duplicate), 1)
+            self.assertEqual(len(duplicate[0]["decision_ids"]), 1, "one group, one id")
+            owner = {
+                tuple(decision["key_parts"]): decision["decision_id"]
+                for decision in payload["decisions"]
+            }[("A|B", "C")]
+            self.assertEqual(duplicate[0]["decision_id"], owner)
+
+    def test_explain_for_the_other_group_does_not_show_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            left, right = self._files(Path(tmp))
+            code, out, _ = _run(
+                [str(left), str(right), "--key", "account,ref", "--format", "json"]
+            )
+            payload = json.loads(out)
+            other = {
+                tuple(decision["key_parts"]): decision["decision_id"]
+                for decision in payload["decisions"]
+            }[("A", "B|C")]
+            code, out, _ = _run(
+                [str(left), str(right), "--key", "account,ref", "--explain-key", other]
+            )
+            self.assertEqual(code, 0)
+            self.assertNotIn("duplicate_count_mismatch", out)
+
+    def test_an_ambiguous_selector_is_reported(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            left = _write(
+                root / "a.csv",
+                "id,account,amount,date\n"
+                "K9,AC1,10,2026-01-01\n"
+                "AC1,AC9,20,2026-01-02\n",
+            )
+            right = _write(
+                root / "b.csv",
+                "id,account,amount,date\n"
+                "K9,AC1,10,2026-01-01\n"
+                "AC1,AC9,20,2026-01-02\n",
+            )
+            code, out, _ = _run(
+                [str(left), str(right), "--account-column", "account", "--explain-key", "AC1"]
+            )
+            self.assertEqual(code, 0)
+            self.assertIn("selector: ambiguous", out)
+            self.assertIn("account (1)", out)
+            self.assertIn("key (1)", out)

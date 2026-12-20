@@ -146,7 +146,13 @@ def _decision_lines(decision, pair_limit: int = 4) -> List[str]:
     head = "  %s  " % decision.decision_id
     if decision.account is not None:
         head += "account=%s  " % (_safe(decision.account) or "<none>")
-    head += "key=%s" % (_safe(decision.key_text) or "<none>")
+    if len(decision.key_parts) > 1:
+        head += "key=%s parts=%s" % (
+            _safe(decision.key_text) or "<none>",
+            "(" + ", ".join(repr(_safe(part)) for part in decision.key_parts) + ")",
+        )
+    else:
+        head += "key=%s" % (_safe(decision.key_text) or "<none>")
     if decision.account_missing:
         head += "  account present on one side only"
     head += "  paired=%d identical=%d only_in_a=%d only_in_b=%d" % (
