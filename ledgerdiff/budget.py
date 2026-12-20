@@ -52,10 +52,20 @@ from typing import Iterable, Optional, Tuple
 
 # Measured, then multiplied by 1.2: see the table above. The floor covers the
 # 19.3 MiB a run on the 582-byte example pair really uses.
-PARTITIONED_BYTES_PER_ROW = 2136
-PARTITIONED_PER_BYTE = 4.05
-WHOLE_FILE_BYTES_PER_ROW = 3090
-WHOLE_FILE_PER_BYTE = 4.18
+#
+# Refitted when findings and decisions moved to disk, which took the peaks down
+# by roughly half: the figures below are the least squares fit to seven measured
+# shapes, scaled by 1.2. Whole file: 1,830 bytes a row, 1.0 times the bytes and
+# 87 bytes a cell, giving 2,200 / 1.2 / 105. Partitioned: 428 bytes a row and
+# nothing measurable for a cell, because only one account's part is in memory at
+# a time, giving 515 bytes a row; its byte term is 0.2 of the file rather than
+# 1.0 because the bytes are streamed per account, and it is kept at all only
+# because a pair of a few very long rows is the shape where that could stop
+# being true.
+PARTITIONED_BYTES_PER_ROW = 515
+PARTITIONED_PER_BYTE = 0.2
+WHOLE_FILE_BYTES_PER_ROW = 2200
+WHOLE_FILE_PER_BYTE = 1.2
 # The two terms above were fitted on four column rows, and a wide ledger costs
 # memory per cell that neither of them sees: a 20,000 by 50 pair is 4.5 MB and
 # 289.2 MiB of peak, a 100 by 50,000 pair is 20.7 MB and 1,031.2 MiB. After the
@@ -64,8 +74,8 @@ WHOLE_FILE_PER_BYTE = 4.18
 # holds less: on 5,000 rows of 500 columns over 40 accounts its residual is 60
 # bytes a cell, so its term is 75. Both carry a margin of about 1.25, and both
 # are measured runs, named in the table below.
-WHOLE_FILE_CELL_BYTES = 120
-PARTITIONED_CELL_BYTES = 75
+WHOLE_FILE_CELL_BYTES = 105
+PARTITIONED_CELL_BYTES = 0
 FLOOR_BYTES = 32 * 1024 * 1024
 
 MIB = 1024 * 1024

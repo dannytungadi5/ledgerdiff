@@ -512,3 +512,38 @@ than failing, and the spool directory is removed however the run ends.
 - Code: `ledgerdiff/spool.py`, `ledgerdiff/matching.py`, `ledgerdiff/report.py`, `ledgerdiff/cli.py`, `ledgerdiff/partition.py`
 - Tests: `tests/test_spool_identity.py`, `tests/spool_fixtures.py`, `tests_heavy/test_spool_peak.py`
 
+## 52. The guard's constants were refitted when the report stopped holding the run
+
+Moving findings and decisions to disk halved the peak on most shapes and cut it
+far more on the partitioned path, and the estimate in `budget.py` still carried
+constants fitted to the peaks before it. Two calibration tests caught it: the
+tall narrow shape estimated 407.1 MiB against a real 198.1, and the partitioned
+short row shape 323.8 against 71.8, both past the 1 to 2 times band the tests
+hold. An estimate that far above the peak refuses pairs that would have fitted,
+which is a defect of the same kind as one that admits a pair that then dies.
+
+Seven shapes were measured again, one child process each, peak of the child:
+60,000 short rows a side at 274.1 MiB; 60,000 long rows at 305.6; 40,000 tall
+narrow rows at 216.1; 2,000 rows of 400 columns at 171.6; 20,000 rows of 50
+columns at 275.9; 200 rows of 300,000 characters at 149.9; and, partitioned,
+60,000 short rows over 40 accounts at 71.2, 60,000 long rows over 40 accounts at
+71.1, 200,000 short rows over 40 accounts at 198.6, 20,000 rows of 100 columns
+over 40 accounts at 44.2, and 200 rows of 300,000 characters over 40 accounts at
+31.9. A least squares fit with every coefficient held at zero or above gives
+1,830 bytes a row, 1.0 times the bytes and 87 bytes a cell whole-file, and 428
+bytes a row with no measurable cell or byte term partitioned, each scaled by 1.2:
+2,200 / 1.2 / 105 and 515 / 0.2 / 0. The partitioned byte term is kept at 0.2
+rather than the fitted zero because a pair of a few very long rows is the one
+shape where the partition's streaming could stop being true, and on that shape
+it estimates 1.73 times its peak rather than falling under it.
+
+The band after the refit is 1.15 to 1.21 times the peak whole-file and 1.01 to
+1.28 partitioned across those shapes. The very wide shapes barely moved, because
+there the memory is the cells in the reader rather than the run's result: 20,000
+by 200 is 825.0 MiB against 838.4 before, 600 by 5,000 is 537.9 against 537.9,
+and 100 by 50,000 is 1,031.3 against 1,031.2. The partitioned wide shape did
+move, from 372.6 MiB to 31.9.
+
+- Code: `ledgerdiff/budget.py`
+- Tests: `tests_heavy/test_calibration.py`, `tests_heavy/test_limits.py`, `tests_heavy/test_wide_and_groups.py`
+
