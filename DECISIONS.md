@@ -305,3 +305,14 @@ The order of the findings also changes: the partition walks accounts one at a ti
 
 - Code: `ledgerdiff/partition.py`, `ledgerdiff/report.py` (`SideView`), `ledgerdiff/csvio.py` (`_repaired_row`, `scan_rows`), `ledgerdiff/matching.py` (`ColumnPlan`), `ledgerdiff/records.py` (a decided convention can be handed in)
 - Tests: `tests/test_partition.py::SameVerdict`, `tests/test_partition.py::CostOfManyAccounts`
+
+## 42. Refuse the pair that cannot fit, before reading it
+
+The memory floor is real: on 300,000 rows over 40 accounts the partitioned path still peaks at 1,160.9 MiB, 27% below the whole-file path and no lower as accounts are added, because what stays in memory is the merged result and each decision holds the rows it paired. Rather than rebuild the report to stream, the tool now refuses up front a pair it cannot be expected to hold.
+
+`ledgerdiff/budget.py` turns the actual bytes of the two files into an expected peak, `32 MiB + 63 times the bytes` on the partitioned path and `32 MiB + 86 times` on the whole-file path, and compares that with the memory the machine reports as free. Both factors carry a margin over the highest measurement of their path: 56 and 78 were measured on the runs in entry 41, and the fixed 32 MiB covers the 19.3 MiB a run on the 582-byte example pair really uses. The check runs before any file is opened and refuses with exit 3, naming the pair's size, the factor, the estimate, the free memory and `--ignore-memory-guard`. That flag is the only way past it, so nothing starts and then dies halfway without the user having asked for it.
+
+The tests keep the estimate honest in both directions. `tests/test_budget.py::TheEstimate` runs a 40,000 row pair for real and asserts the estimate is above the peak that run actually used, so the guard cannot be optimistic. `tests/test_budget.py::TheRefusal` states a free-memory figure the pair genuinely exceeds, proves the run really does exceed it, and asserts the refusal; then it runs the same pair with the flag and gets the ordinary verdict, and runs the example pair to show a normal case is not refused. A machine that cannot report its free memory is not guarded, and a directory run is not guarded, because the guard compares a pair of files.
+
+- Code: `ledgerdiff/budget.py`, `ledgerdiff/cli.py` (`--ignore-memory-guard`)
+- Tests: `tests/test_budget.py::TheEstimate`, `tests/test_budget.py::TheRefusal`

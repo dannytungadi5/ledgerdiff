@@ -83,7 +83,8 @@ Each of these either has a flag or appears in the report as a repair.
 - **Currency conversion.** Amounts are compared as plain numbers. `--compare currency` compares a currency column as text.
 - **Fuzzy keys.** Keys are compared after trimming and collapsing whitespace. There is no other normalisation.
 - **Exact arithmetic has a stated domain.** Amounts are exact decimals below 1e30 with at most 30 decimal places, and totals are exact up to 80 significant digits, which covers a million rows of the largest amount. Inside that domain nothing is rounded, converted to float or normalised through a precision-limited operation; outside it an amount is refused as `amount_out_of_range` rather than rounded. The earlier build was exact only to 28 significant digits: beyond that a fingerprint or an account total could round silently. Every number in this README is inside the exact domain, so none of them moved when the policy was pinned.
-- **Input size.** Each file is capped at 64 MiB, 1,000,000 data rows and 1 MiB per field by default; anything above exits 3 with the limit named, and `--max-bytes` / `--max-rows` move the caps. **Those are limits on what the tool accepts, not on the memory it needs.** With `--account-column` the two files are walked once each, split by account, and reconciled one account at a time, so peak memory no longer follows the size of both files at once. What it follows then is the merged result: one decision per key group, holding the rows that pair. That is the floor both paths share, and a pair whose keys are nearly all distinct still costs memory in proportion to its rows. The 123 MiB figure in the results table is one recorded benchmark of a 0.64 MB pair, not a ceiling. Keep a pair well under the caps on a small machine.
+- **Input size.** Each file is capped at 64 MiB, 1,000,000 data rows and 1 MiB per field by default; anything above exits 3 with the limit named, and `--max-bytes` / `--max-rows` move the caps. **Those are limits on what the tool accepts, not on the memory it needs.** With `--account-column` the two files are walked once each, split by account, and reconciled one account at a time, so peak memory no longer follows the size of both files at once. What it follows then is the merged result: one decision per key group, holding the rows that pair. That is the floor both paths share, and a pair whose keys are nearly all distinct still costs memory in proportion to its rows. On the pair measured for `DECISIONS.md`, 300,000 rows over 40 accounts, the partitioned path peaked at 1,160.9 MiB against 1,588.9 MiB for the whole-file path, 27% less, and adding accounts from there does not lower it further because the floor is the result and not the input. The 123 MiB figure in the results table is one recorded benchmark of a 0.64 MB pair, not a ceiling.
+- **The memory guard.** Before any file is read, the tool estimates the peak from the actual size of the two files, compares it with the memory the machine reports as free, and refuses with exit 3 when the estimate does not fit. The message carries the pair's size, the factor, the estimate and the free memory, and names `--ignore-memory-guard`, which is the only way past it: nothing is run silently and then lost halfway. The factor is measured, not guessed, and it is stated in `ledgerdiff/budget.py` with the runs it came from. Two limits are worth knowing: a machine that cannot report its free memory is not guarded at all, and the estimate carries a margin over the largest run measured, so it refuses a pair that might have fitted as readily as one that would not.
 - **Non CSV input.** Delimited text only.
 - **Timezone names.** `UTC`, `GMT` and numeric offsets are understood. A named zone, meaning a region name instead of an offset, makes the date unparseable and the row is reported.
 - **Numeric dates with no evidence.** If every numeric date in a file has both parts at 12 or below, the file cannot say whether it is day first or month first. LedgerDiff assumes day first and flags every such cell with `ambiguous_date_order`. `--date-order mdy` changes the assumption.
@@ -94,7 +95,7 @@ Each of these either has a flag or appears in the report as a repair.
 ## How it is laid out
 
 ```
-ledgerdiff/   the tool: csvio, numbers, dates, matching, partition, report, cli
+ledgerdiff/   the tool: csvio, numbers, dates, matching, partition, budget, report, cli
 tests/        one test file per concern, plus hostile inputs and CLI checks
 tests/corpus/ seven malformed ledgers used as fuzz seeds
 examples/     the two ledgers used in the output below
@@ -106,7 +107,7 @@ render_evidence.py  renders evidence.json into README.md and RESULTS.md
 evidence.json       the numbers one run measured, and the output it printed
 ```
 
-Inside `ledgerdiff/`, one module per concern: `csvio.py` reads bytes into rows and records every repair, `numbers.py` parses amounts into exact decimals, `dates.py` parses and compares dates, `matching.py` normalises records and pairs them, `partition.py` splits a pair by account and reconciles one account at a time, `report.py` renders text or JSON, `cli.py` parses the command line and sets the exit code.
+Inside `ledgerdiff/`, one module per concern: `csvio.py` reads bytes into rows and records every repair, `numbers.py` parses amounts into exact decimals, `dates.py` parses and compares dates, `matching.py` normalises records and pairs them, `partition.py` splits a pair by account and reconciles one account at a time, `budget.py` decides whether this machine can hold the pair, `report.py` renders text or JSON, `cli.py` parses the command line and sets the exit code.
 
 ## Main decisions
 
@@ -187,7 +188,7 @@ Two guarantees come with it. The export carries the per-side number conventions,
 | 0 | the two files reconcile, no difference outside tolerance |
 | 1 | at least one difference was found |
 | 2 | the command line was wrong (bad option, missing `--rel-cap`) |
-| 3 | an input file could not be read as a ledger (missing, empty, no amount column, larger than the read limits, or a row whose amount or date cannot be converted at all, including a blank amount cell, which is reported as `empty_amount`) |
+| 3 | an input file could not be read as a ledger (missing, empty, no amount column, larger than the read limits, or a row whose amount or date cannot be converted at all, including a blank amount cell, which is reported as `empty_amount`), or the pair is larger than this machine can be expected to hold and `--ignore-memory-guard` was not passed |
 | 4 | the report could not be written (a closed pipe, a full disk, any failed write or flush) |
 
 Code 4 is about the output stream, never about the ledgers: the reconciliation may have succeeded, and nothing about the input is implied.
