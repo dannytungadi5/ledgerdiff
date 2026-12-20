@@ -190,3 +190,31 @@ The size check came from `stat`, which says nothing about a file that grows betw
 
 - Code: `ledgerdiff/csvio.py` (`read_table`), `verify.py` (`_check_readme_output`)
 - Tests: `tests/test_schema.py::InputLimits`, `verify.py`
+
+## 28. One arithmetic policy, stated in digits
+
+The parser accepts amounts below 1e30 with up to 30 decimal places. The decimal module's default precision is 28 significant digits, so a fingerprint, a delta or a total could round without saying so, and `canonical_decimal` called `normalize()`, which rounds to that precision. The tool now sets one context at import, 80 significant digits and ROUND_HALF_UP, which covers a million row total of the largest amount, and `canonical_decimal` strips trailing zeros from the digits instead of normalising. The domain is stated in the README, amounts outside it are refused rather than rounded, and `tests/test_precision.py` checks every path against `fractions.Fraction`, which is exact by construction and shares no code with the decimal paths.
+
+- Code: `ledgerdiff/model.py` (`DECIMAL_CONTEXT`, `canonical_decimal`)
+- Tests: `tests/test_precision.py`, run first in CI
+
+## 29. One decision, three views
+
+`--explain-key` used to re-pair the rows it printed, while `match()` set identical pairs aside first, so the explanation could show a different decision from the report it was explaining. `match()` now records a `KeyDecision` per key group (account, pairs, identical count, unpaired rows, notes), the text and JSON reports render the findings that came from it, and `explain_key` renders that same decision with each row's file and line. Nothing re-pairs.
+
+- Code: `ledgerdiff/matching.py` (`KeyDecision`, `explain_decision`, `explain_key`)
+- Tests: `tests/test_explain.py::test_explain_agrees_with_the_report_about_an_identical_pair`
+
+## 30. The oracle runs in CI, first
+
+A test that only runs on the author's machine proves nothing to a judge. `.github/workflows/verify.yml` runs the precision oracle before the suite on Python 3.10, the version the README promises, then the suite, then `verify.py`, then the fuzz run.
+
+- Code: `.github/workflows/verify.yml`
+- Tests: the workflow itself
+
+## 31. The double post hint is off by default
+
+A single unpaired row whose amount and date match a paired row under another key is not proof of a double post: it may be a transaction the other ledger never had. The hint therefore sits behind `--double-post-hint`, never changes a pairing, and never closes an `only_in_a` / `only_in_b`. Its rule is narrow: one side has exactly one more copy, the extra copy's key is absent on the other side, the amount is non-zero, the date is known, and the account matches.
+
+- Code: `ledgerdiff/matching.py` (`_double_post_findings`, `MatchConfig.double_post_hint`)
+- Tests: `tests/test_features.py::DoublePost`

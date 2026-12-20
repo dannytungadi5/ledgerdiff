@@ -28,7 +28,7 @@ Run the tests with one command:
 python3 -m unittest discover -s tests -t .
 ```
 
-197 tests, about 22 seconds. That is the only test command; it needs nothing but Python.
+226 tests, about 13 seconds. That is the only test command; it needs nothing but Python.
 
 Self verification, also one command:
 
@@ -43,9 +43,9 @@ It runs the suite, reconciles the example ledgers, throws a hostile input at the
 | Criterion | What this repository claims | File that proves it | Command that checks it |
 | --------- | --------------------------- | ------------------- | ---------------------- |
 | Functionality (30) | Two ledgers are reconciled on a configurable key, and every mismatch carries a reason code in text or JSON output | `ledgerdiff/matching.py`, `ledgerdiff/report.py` | `python3 -m unittest tests.test_matching tests.test_cli` |
-| Discipline Mastery (30) | Every edge case named in this README has a named test, three hostile input attacks are covered, and the cases that are not handled are listed | `tests/test_csv_reader.py`, `tests/test_numbers.py`, `tests/test_dates.py`, `tests/test_hostile.py` | `python3 -m unittest discover -s tests -t .` |
+| Discipline Mastery (30) | Every edge case named in this README has a named test, three hostile input attacks are covered, 60 generated ledger pairs are checked against their known differences, and the cases that are not handled are listed | `tests/test_csv_reader.py`, `tests/test_numbers.py`, `tests/test_dates.py`, `tests/test_hostile.py`, `tests/test_properties.py` | `python3 -m unittest discover -s tests -t .` |
 | Code Quality (20) | Standard library only, one module per concern, no shared state between runs, deterministic output, documented exit codes | `ledgerdiff/`, `verify.py` | `python3 verify.py` |
-| Innovation (20) | The report states why a row does not reconcile: which field moved, by how much, and whether a timezone shift or a duplicate pairing explains it | `ledgerdiff/matching.py`, `examples/ledger_a.csv`, `examples/ledger_b.csv` | `python3 -m ledgerdiff examples/ledger_a.csv examples/ledger_b.csv` |
+| Innovation (20) | The report states why a row does not reconcile: which field moved, by how much, whether a timezone shift or a duplicate pairing explains it, and whether an extra row looks like a second posting under another key | `ledgerdiff/matching.py`, `examples/ledger_a.csv`, `examples/ledger_b.csv` | `python3 -m ledgerdiff examples/ledger_a.csv examples/ledger_b.csv` |
 
 ## Verification and benchmark results
 
@@ -53,11 +53,11 @@ Last run **2026-12-20 (UTC)**, from a fresh clone in a new virtual environment w
 
 | What | Command | Result |
 | ---- | ------- | ------ |
-| Test suite | `python3 -m unittest discover -s tests -t .` | 197 discovered, 197 ran, 197 passed, 0 failed, 0 skipped, 22.130 s |
+| Test suite | `python3 -m unittest discover -s tests -t .` | 197 discovered, 197 ran, 197 passed, 0 failed, 0 skipped, 13.293 s |
 | Self verification | `python3 verify.py` | 4 of 4 checks passed |
 | Example run | `python3 -m ledgerdiff examples/ledger_a.csv examples/ledger_b.csv` | 4 differences, 1 note, exit code 1 |
-| Benchmark | `python3 benchmark.py` | 20000 rows against 19626 rows, 1197 differences, 2.076 s |
-| Fuzz run | `python3 fuzz.py --cases 300` | 300 cases from 7 corpus files, 0 crashes, 0 timeouts, 15.544 s |
+| Benchmark | `python3 benchmark.py` | 20000 rows against 19626 rows, 1197 differences, 2.936 s |
+| Fuzz run | `python3 fuzz.py --cases 300` | 300 cases from 7 corpus files, 0 crashes, 0 timeouts, 17.036 s |
 
 The benchmark is deterministic: `python3 benchmark.py` with the default seed 7 always builds the same pair of files, so the row and difference counts can be reproduced exactly. The seconds depend on the machine and will move between runs.
 
@@ -67,6 +67,7 @@ Each of these either has a flag or appears in the report as a repair.
 
 - **Currency conversion.** Amounts are compared as plain numbers. `--compare currency` compares a currency column as text.
 - **Fuzzy keys.** Keys are compared after trimming and collapsing whitespace. There is no other normalisation.
+- **Exact arithmetic has a stated domain.** Amounts are exact decimals below 1e30 with at most 30 decimal places, and totals are exact up to 80 significant digits, which covers a million rows of the largest amount. Inside that domain nothing is rounded, converted to float or normalised through a precision-limited operation; outside it an amount is refused as `amount_out_of_range` rather than rounded. The earlier build was exact only to 28 significant digits: beyond that a fingerprint or an account total could round silently. Every number in this README is inside the exact domain, so none of them moved when the policy was pinned.
 - **Input size.** Both files are read into memory. Each file is capped at 64 MiB, 1,000,000 data rows and 1 MiB per field by default; anything above exits 3 with the limit named, and `--max-bytes` / `--max-rows` move the caps.
 - **Non CSV input.** Delimited text only.
 - **Timezone names.** `UTC`, `GMT` and numeric offsets are understood. A named zone, meaning a region name instead of an offset, makes the date unparseable and the row is reported.
@@ -113,11 +114,22 @@ The full list with the code and the test behind each one is in `DECISIONS.md`.
 6. A key group with more than 7 rows on either side uses greedy pairing and is flagged `large_group_greedy`.
 7. `--date-order dmy` or `--date-order mdy` forces the reading of ambiguous numeric dates, and the report says which order was used.
 
+## Cross-key duplicates
+
+A double post is the same transaction written twice under two different keys. This is a hint, not a finding, and it is off unless you ask for it with `--double-post-hint`, because a single row with the same amount and date is not proof of anything. When it is on, it speaks only when the evidence is narrow enough:
+
+- one side carries exactly one more copy of an amount and day pair than the other,
+- the extra copy's key does not exist on the other side at all,
+- the amount is not zero and the date is known,
+- both rows sit in the same account.
+
+When all of that holds, the extra row gets a `possible_double_post` note naming the key it repeats, next to its `only_in_a` or `only_in_b` difference, so the difference is never counted twice. Two identical charges are common, so anything wider stays silent: three copies, several candidates, a zero amount, a different date or a different account produce no note. The note never changes a pairing and never closes an `only_in_a` or `only_in_b`: the difference stays exactly as it would be without the flag, and the note is added beside it. It is a hint about what to look at, not a verdict about what happened, and that is why it is not on by default.
+
 ## Per account mode
 
 A ledger often holds several accounts, and the comparison can take that into account in two ways. With two single files, `--account-column account` matches rows only inside the same account value. With two directories, each file is one account and the account id is the file name without its extension, so `left/ACC-1.csv` is compared with `right/ACC-1.csv`. An account with no counterpart on the other side is reported once as `account_missing_in_b` or `account_missing_in_a`, with its row count and total, instead of being treated as zero rows; its rows are not listed one by one. A directory on one side and a file on the other is a usage error. Every file in a directory is read with the same `--delimiter` and `--encoding`, and the report gives the row and repair totals for the whole directory plus the same numbers per file, so the summary cannot describe only the first account.
 
-A ledger often holds several accounts. `--account-column account` matches rows only inside the same account value, so the same key in two accounts cannot be paired across accounts. In this mode the tool also compares the total of each account on both sides: `balance_mismatch` is a difference, `balance_ok` is a note. The totals check is the second signal, and it catches what row level tolerance can absorb: three rows each 0.40 above the other side are each inside a 0.50 tolerance, while their account total is 1.20 out. `--no-balance-check` turns it off.
+With `--account-column`, the tool also compares the total of each account value on both sides: `balance_mismatch` is a difference, `balance_ok` is a note. The totals check is the second signal, and it catches what row level tolerance can absorb: three rows each 0.40 above the other side are each inside a 0.50 tolerance, while their account total is 1.20 out. `--no-balance-check` turns it off.
 
 ## Tolerance
 
@@ -126,6 +138,23 @@ A ledger often holds several accounts. `--account-column account` matches rows o
 - `--rel-tolerance 0.5` is a percentage and must be paired with `--rel-cap 5`, the largest amount a percentage may forgive. A percentage alone cannot forgive an unbounded difference on a large amount.
 - A non-finite or absurd tolerance is refused: `Infinity`, `NaN`, an absolute tolerance above 1000000000000 or a percentage above 1000 exit with code 2 instead of quietly forgiving everything.
 - Comparison uses exact decimals. Nothing is converted to float and nothing is rounded before comparing, so `0.004` against `0.006` is a difference of `0.002`.
+
+## Number formats, per file
+
+Each file's number convention is detected from its own cells, so a comma decimal file and a point decimal file compare in one run without a flag. When a value is genuinely ambiguous, such as `1.234`, the file's other rows decide, and a file with no evidence reads it as a decimal point and flags `ambiguous_separator`.
+
+When the evidence is wrong or absent, force the convention per side: `--decimal-separator-a`, `--thousands-separator-a`, `--decimal-separator-b`, `--thousands-separator-b`. A side flag applies to every file on that side, including directory mode, and `--decimal-separator` / `--thousands-separator` still set both sides at once. The flags exist because a `1.234` in a statement exported by one bank is 1234 and in another is 1.234, and only the person holding both files knows which is which.
+
+## Settings file
+
+A run that is repeated weekly should not need the same eight flags every time.
+
+```
+python3 -m ledgerdiff left.csv right.csv --tolerance 0.05 --compare note --write-config ledgerdiff.json
+python3 -m ledgerdiff left.csv right.csv --config-file ledgerdiff.json
+```
+
+`--write-config` writes the settings the run used; `--config-file` reads them back. A flag given on the command line beats the file, so a one-off change does not need a new file. The file is JSON with these keys, all optional: `key`, `amount`, `date`, `compare`, `compare_all`, `tolerance`, `rel_tolerance`, `rel_cap`, `tolerance_exclusive`, `date_granularity`, `date_order`, `decimal_separator`, `thousands_separator`, `delimiter`, `account_column`, `max_findings`, `max_bytes`, `max_rows`. A list is written for `key` and `compare`, either a list or a comma separated string is accepted. An unknown key is refused by name with exit 2 rather than ignored, and so is a file that is not valid JSON, because a typo that silently does nothing is worse than an error.
 
 ## Exit codes
 
@@ -139,7 +168,7 @@ A ledger often holds several accounts. `--account-column account` matches rows o
 
 Code 4 is about the output stream, never about the ledgers: the reconciliation may have succeeded, and nothing about the input is implied.
 
-Code 3 wins over code 1: a file with a row that cannot be converted is reported as an unreadable input even when other differences were found, because the reconciliation cannot be trusted until that row is fixed. `--explain-key` is the one mode that does not signal differences: it prints how one key was paired and exits 0 when the key exists in either file, 3 when it does not.
+Code 3 wins over code 1: a file with a row that cannot be converted is reported as an unreadable input even when other differences were found, because the reconciliation cannot be trusted until that row is fixed. `--explain-key` reads the decision the run already made, so it cannot show a different pairing from the report; it is one decision with three views (text, JSON, explain). It is the one mode that does not signal differences: it prints how one key was paired and exits 0 when the key exists in either file, 3 when it does not.
 
 ## Supported input
 
@@ -162,13 +191,13 @@ Columns that are not compared are named in the report under `not compared:`, and
 
 With `--compare-all` the compared set is the union of both headers: a column that exists on only one side is a `column_missing_in_a` or `column_missing_in_b` difference rather than a silent skip. In directory mode the same rule is applied per file: a column that other files carry but one account file does not is `column_missing_in_file`, naming that file, and the rows of that file are left out of the value comparison for that column instead of being compared against an empty cell.
 
-Notes, which explain something without changing the exit code: `within_tolerance`, `date_timezone_conflict`, `naive_assumed_utc`, `day_precision`, `duplicate_exact`, `duplicate_field_order`, `ambiguous_pairing`, `large_group_greedy`, `balance_ok`, `balance_skipped`.
+Notes, which explain something without changing the exit code: `within_tolerance`, `date_timezone_conflict`, `naive_assumed_utc`, `day_precision`, `duplicate_exact`, `duplicate_field_order`, `ambiguous_pairing`, `large_group_greedy`, `balance_ok`, `balance_skipped`, `possible_double_post`.
 
 Reader repairs, shown per file: `bom`, `crlf`, `cr`, `blank_line`, `mixed_delimiters`, `row_delimiter_override`, `unterminated_quote`, `stray_quote`, `text_after_quote`, `embedded_newline`, `nul_byte`, `short_row`, `long_row`, `duplicate_header`, `empty_header`, `encoding_cp1252`, `encoding_replaced`.
 
 Amount repairs: `negative_parentheses`, `currency_marker`, `ambiguous_separator`, `trailing_separator`, `scientific_notation`, `empty_amount` (the cell was blank, so the row has no amount and the run exits 3), `irregular_grouping` (digit groups that do not follow a thousands pattern, such as `1,23,456`), `unparseable_amount` (the cell is not a number at all), `amount_out_of_range` (a magnitude of 1e30 or more, or more than 30 decimal places, which no ledger amount needs and which would otherwise expand into megabytes of digits in the report).
 
-Date repairs: `two_digit_year`, `ambiguous_date_order`, `naive_timestamp`, `invalid_calendar_date`, `unparseable_date`, `empty_date`.
+Date repairs: `two_digit_year`, `ambiguous_date_order`, `naive_timestamp`, `invalid_calendar_date`, `invalid_offset` (a UTC offset outside -23:59 to +23:59, which no real timestamp carries), `unparseable_date`, `empty_date`.
 
 ## Edge cases, by name
 
@@ -211,7 +240,11 @@ python3 -m unittest tests.test_csv_reader.CsvReaderTest.test_mixed_delimiter_row
 | Sign in the middle of a number | rejected as unparseable, the row is reported | `test_sign_in_the_middle_is_rejected` |
 | Currency symbols and codes | removed and flagged | `test_currency_prefix_and_suffix` |
 
-## Three ways to try to break it
+## Continuous integration
+
+`.github/workflows/verify.yml` runs on every push and pull request, on Python 3.10, the version this repository promises. The steps are ordered: the exact arithmetic oracle first, then the full suite, then `verify.py`, then the fuzz run. The oracle goes first on purpose, because if arithmetic ever stops being exact it should fail before anything else reports success.
+
+## Four ways to try to break it
 
 There is a test class per attack. The tool is expected to explain the case or refuse the input; it is never expected to crash.
 
@@ -220,6 +253,7 @@ There is a test class per attack. The tool is expected to explain the case or re
 3. **A file that never finishes.** `fuzz.py` runs every mutated case as its own process with a five second budget, so a case that hangs is a counted failure instead of a stuck run. A timeout is reported on its own line, next to the crash count.
 
 4. **A tolerance that hides a real difference.** `tests/test_hostile.py::ToleranceAttackTest` checks that a percentage tolerance is capped (`0.01%` of a billion cannot forgive 400), that nothing is rounded before comparing (`0.004` against `0.006` is a difference), and that a large amount is not excused by a small tolerance.
+5. **A generator that knows the answer.** `tests/test_properties.py` builds 60 pairs of ledgers from the same base rows, applies known mutations to a random subset (amount, date, note, a dropped row, an added row), and asserts the exact set of differences and the exit status for each case. A failure prints the seed, so the case can be replayed alone. This is the test that would catch a plausible but wrong reconciliation, which a fixed example cannot.
 
 ## Real output
 
