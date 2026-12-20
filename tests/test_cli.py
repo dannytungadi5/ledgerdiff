@@ -1,0 +1,142 @@
+"""End to end tests for the command line: exit codes, formats, clean checkout."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+
+from tests.support import ROOT, TempDirTestCase, run_cli, write_file
+
+CLEAN_A = "id,amount,date\nA1,10.00,2026-01-01\nA2,20.00,2026-01-02\n"
+CLEAN_B = "id;amount;date\nA1;10,00;01/01/2026\nA2;20,00;02/01/2026\n"
+
+
+class CliTest(TempDirTestCase):
+    def pair(self, a_text: str = CLEAN_A, b_text: str = CLEAN_B):
+        return (
+            write_file(self.path("a.csv"), a_text),
+            write_file(self.path("b.csv"), b_text),
+        )
+
+    def test_version(self) -> None:
+        completed = run_cli(["--version"])
+        self.assertEqual(completed.returncode, 0)
+        self.assertIn("ledgerdiff", completed.stdout)
+
+    def test_help_lists_the_single_command(self) -> None:
+        completed = run_cli(["--help"])
+        self.assertEqual(completed.returncode, 0)
+        self.assertIn("FILE_A", completed.stdout)
+
+    def test_reconciled_files_exit_zero(self) -> None:
+        left, right = self.pair()
+        completed = run_cli([left, right])
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertIn("exit code 0", completed.stdout)
+
+    def test_differences_exit_one(self) -> None:
+        left, right = self.pair(CLEAN_A, "id,amount,date\nA1,10.00,2026-01-01\n")
+        completed = run_cli([left, right])
+        self.assertEqual(completed.returncode, 1)
+        self.assertIn("only_in_a", completed.stdout)
+
+    def test_unreadable_input_exits_three(self) -> None:
+        left, right = self.pair("", CLEAN_B)
+        completed = run_cli([left, right])
+        self.assertEqual(completed.returncode, 3)
+        self.assertIn("empty", completed.stderr)
+
+    def test_missing_column_exits_three(self) -> None:
+        left, right = self.pair("id,total,date\nA1,10,2026-01-01\n", CLEAN_B)
+        completed = run_cli([left, right])
+        self.assertEqual(completed.returncode, 3)
+        self.assertIn("amount", completed.stderr)
+
+    def test_usage_error_exits_two(self) -> None:
+        left, right = self.pair()
+        completed = run_cli([left, right, "--tolerance", "abc"])
+        self.assertEqual(completed.returncode, 2)
+        self.assertIn("number", completed.stderr)
+
+    def test_relative_tolerance_without_cap_exits_two(self) -> None:
+        left, right = self.pair()
+        completed = run_cli([left, right, "--rel-tolerance", "0.5"])
+        self.assertEqual(completed.returncode, 2)
+        self.assertIn("--rel-cap", completed.stderr)
+
+    def test_json_report_is_valid_and_structured(self) -> None:
+        left, right = self.pair(
+            "id,amount,date\nA1,10.00,2026-01-01\nA2,20.00,2026-01-02\n",
+            "id,amount,date\nA1,10.50,2026-01-01\nA3,20.00,2026-01-02\n",
+        )
+        completed = run_cli([left, right, "--format", "json"])
+        self.assertEqual(completed.returncode, 1, completed.stderr)
+        payload = json.loads(completed.stdout)
+        self.assertEqual(payload["tool"], "ledgerdiff")
+        self.assertEqual(payload["summary"]["exit_code"], 1)
+        self.assertEqual(payload["summary"]["differences"], 3)
+        codes = {finding["code"] for finding in payload["differences"]}
+        self.assertEqual(
+            codes, {"amount_outside_tolerance", "only_in_a", "only_in_b"}
+        )
+        self.assertIn("repairs", payload["files"]["a"])
+
+    def test_no_notes_flag_hides_the_notes_section(self) -> None:
+        left, right = self.pair(
+            "id,amount,date\nA1,10.00,2026-01-01\n",
+            "id,amount,date\nA1,10.40,2026-01-01\n",
+        )
+        completed = run_cli([left, right, "--tolerance", "0.5", "--no-notes"])
+        self.assertEqual(completed.returncode, 0)
+        self.assertNotIn("within_tolerance", completed.stdout)
+
+    def test_max_findings_truncates(self) -> None:
+        rows = "".join("A%d,10,2026-01-01\n" % index for index in range(1, 11))
+        left, right = self.pair("id,amount,date\n" + rows, "id,amount,date\nA1,10,2026-01-01\n")
+        completed = run_cli([left, right, "--max-findings", "3"])
+        self.assertEqual(completed.returncode, 1)
+        self.assertIn("more difference(s) not shown", completed.stdout)
+
+    def test_example_files_reconcile_with_expected_reasons(self) -> None:
+        completed = run_cli(
+            [
+                str(ROOT / "examples" / "ledger_a.csv"),
+                str(ROOT / "examples" / "ledger_b.csv"),
+            ]
+        )
+        self.assertEqual(completed.returncode, 1, completed.stderr)
+        for expected in (
+            "amount_outside_tolerance",
+            "only_in_a",
+            "only_in_b",
+            "duplicate_count_mismatch",
+        ):
+            self.assertIn(expected, completed.stdout)
+
+    @unittest.skipIf(os.environ.get("LEDGERDIFF_NESTED") == "1", "nested clean checkout run")
+    def test_single_command_runs_from_a_clean_checkout(self) -> None:
+        target = self.dir / "checkout"
+        shutil.copytree(
+            ROOT,
+            target,
+            ignore=shutil.ignore_patterns("__pycache__", ".git", "*.pyc"),
+        )
+        environment = dict(os.environ, LEDGERDIFF_NESTED="1", PYTHONDONTWRITEBYTECODE="1")
+        completed = subprocess.run(
+            [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-t", "."],
+            cwd=str(target),
+            capture_output=True,
+            text=True,
+            env=environment,
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr[-3000:])
+        self.assertIn("OK", completed.stderr)
+
+
+if __name__ == "__main__":  # pragma: no cover
+    unittest.main()
