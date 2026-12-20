@@ -46,7 +46,11 @@ It runs the suite, reconciles the example ledgers, throws a hostile input at the
 
 ## Verification and benchmark results
 
-The table below is generated from `evidence.json`, which one run wrote, so it cannot drift from the run. The record also carries the commit it was taken from, whether the working tree was clean, and a fingerprint of every file in it, so the numbers are tied to a tree rather than to a session. `python3 verify.py` re-runs the suite on the tree it is given and fails when the recorded run no longer describes that tree, and `python3 record_evidence.py --fingerprint` prints the fingerprint of a checkout, so the claim can be checked without trusting this page. The run was made from a fresh clone in a new virtual environment with no packages installed, and the date, window and Python version it used are in the table and in `RESULTS.md`.
+The table below is generated from `evidence.json`, which one run wrote, so it cannot drift from the run. The record also names the commit the numbers were measured on, whether that working tree was clean, the files that differed if it was not, and a fingerprint of the tree.
+
+The fingerprint covers every file git reports in the checkout, except three: `README.md` and `RESULTS.md`, which are rendered from the record, and `evidence.json`, which carries the fingerprint. Those three are outside it on purpose, so the fingerprint of the commit that publishes the numbers equals the fingerprint of the commit they were measured on. `python3 record_evidence.py --fingerprint` prints the fingerprint of any checkout, and `python3 verify.py` fails when the recorded commit is not in the history of the tree it is run on, or when the fingerprint has moved.
+
+What that does not prove, stated plainly: the suite count is re-run by `verify.py`, but the benchmark, the fuzz run and their timings are values from the record, not re-measured on the spot; the CI workflow runs the same four commands on the same tree, and its runs are linked in `RESULTS.md`. A decision id proves the identity of a key group across runs, not that the contents of that group are unchanged. Byte-identical output under shuffled rows is checked for the cases in the suite, not proven for every input.
 
 <!-- evidence:table:start -->
 
@@ -144,6 +148,8 @@ When all of that holds, the extra row gets a `possible_double_post` note naming 
 A ledger often holds several accounts, and the comparison can take that into account in two ways. With two single files, `--account-column account` matches rows only inside the same account value. With two directories, each file is one account and the account id is the file name without its extension, so `left/ACC-1.csv` is compared with `right/ACC-1.csv`. An account with no counterpart on the other side is reported once as `account_missing_in_b` or `account_missing_in_a`, with its row count and total, instead of being treated as zero rows; its rows are not listed one by one. A directory on one side and a file on the other is a usage error. Every file in a directory is read with the same `--delimiter` and `--encoding`, and the report gives the row and repair totals for the whole directory plus the same numbers per file, so the summary cannot describe only the first account.
 
 With `--account-column`, the tool also compares the total of each account value on both sides: `balance_mismatch` is a difference, `balance_ok` is a note. The totals check is the second signal, and it catches what row level tolerance can absorb: three rows each 0.40 above the other side are each inside a 0.50 tolerance, while their account total is 1.20 out. `--no-balance-check` turns it off.
+
+A row whose account cell is empty is not an account: it forms its own group, printed as `<no account>`, and it is never merged with a named account, not even one literally called `unknown`. Its money still counts in that group's total, and the row keeps its file and line in the unreadable rows list.
 
 ## Tolerance
 

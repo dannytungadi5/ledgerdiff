@@ -4,13 +4,19 @@ Everything below comes from one measurement run. The run writes `evidence.json`;
 `render_evidence.py` renders that file into this page, and `python3 verify.py`
 fails when this page and the run disagree. No number here is typed by hand.
 
-The run was made in the checkout itself, not in a copy of it: the table records
-the commit it was taken from, whether the working tree was clean, and a
-fingerprint of every file in the tree. Nothing is installed to run it, because
-the tool and the suite import only the standard library. `python3
-record_evidence.py --fingerprint` prints the fingerprint of any checkout, and
-`python3 verify.py` recomputes it and fails when the tree has moved since the
-numbers were recorded.
+The run was made in a clone of the commit the table names, on a clean tree: the
+table records the commit, the working tree state, the files that differed if
+any, and a fingerprint of the tree. Nothing is installed to run it, because the
+tool and the suite import only the standard library.
+
+The fingerprint covers every file git reports in the checkout except three:
+`README.md` and `RESULTS.md`, which are rendered from this record, and
+`evidence.json`, which carries the fingerprint. That is the same rule the README
+states, and it is what lets the fingerprint of the publishing commit match the
+commit the numbers were measured on. `python3 record_evidence.py --fingerprint`
+prints the fingerprint of any checkout; `python3 verify.py` fails when the
+recorded commit is not in the history of the tree, or when the fingerprint has
+moved.
 
 <!-- evidence:run:start -->
 
