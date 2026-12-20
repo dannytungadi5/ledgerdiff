@@ -54,7 +54,7 @@ re-runs the demo and fails when the page stops matching.
 
 <!-- evidence:tests:start -->
 
-363 tests, about 42 seconds.
+366 tests, about 43 seconds.
 
 <!-- evidence:tests:end -->
 
@@ -80,12 +80,12 @@ What that does not prove, stated plainly. The fingerprint proves the covered con
 
 | Item | Command | What the last run measured |
 | ---- | ------- | -------------------------- |
-| Test suite | `python3 -m unittest discover -s tests -t .` | 363 discovered, 363 ran, 363 passed, 0 failed, 0 errors, 0 skipped, 41.782 s |
-| Self verification | `python3 verify.py` | 6/7 checks passed, 0 failed, 1 skipped, 363 tests ran |
-| Benchmark | `python3 benchmark.py` | 20000 rows in a, 19626 rows in b, 1197 differences, 3.287 s, peak memory 109.2 MiB |
-| Fuzz run | `python3 fuzz.py --cases 300` | 300 cases from 7 corpus files, 0 crashes, 0 timeouts, 17.351 s |
+| Test suite | `python3 -m unittest discover -s tests -t .` | 366 discovered, 366 ran, 366 passed, 0 failed, 0 errors, 0 skipped, 43.424 s |
+| Self verification | `python3 verify.py` | 6/7 checks passed, 0 failed, 1 skipped, 366 tests ran |
+| Benchmark | `python3 benchmark.py` | 20000 rows in a, 19626 rows in b, 1197 differences, 3.190 s, peak memory 109.2 MiB |
+| Fuzz run | `python3 fuzz.py --cases 300` | 300 cases from 7 corpus files, 0 crashes, 0 timeouts, 16.990 s |
 
-Measured on 2026-12-20, , Python 3.10.12, on the tree with fingerprint `311d5e1595f5b2dc4c779973241737f84ef237c6`, taken from commit `4fba068a415b` with a clean working tree.
+Measured on 2026-12-20, 20:52 to 20:55 UTC, Python 3.10.12, on the tree with fingerprint `5d75735214c75a1b8a1773c591c8cab38435963f`, taken from commit `1b90a0a87404` with a clean working tree.
 
 <!-- evidence:table:end -->
 
