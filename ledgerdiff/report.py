@@ -1,0 +1,212 @@
+"""Rendering the reconciliation result as text or JSON."""
+
+from __future__ import annotations
+
+import json
+from typing import Dict, List, Sequence
+
+from . import __version__
+from .matching import Finding, MatchConfig, MatchResult, Prepared
+
+
+def _repair_summary(prepared: Prepared) -> str:
+    counts = prepared.table.repair_counts()
+    if not counts:
+        return "none"
+    return ", ".join("%s x%d" % (code, count) for code, count in sorted(counts.items()))
+
+
+def _file_lines(prepared: Prepared, label: str) -> List[str]:
+    table = prepared.table
+    lines = [
+        "  %s: %s" % (label, table.path),
+        "    rows: %d" % len(table.rows),
+        "    delimiter: %r, encoding: %s" % (table.delimiter, table.encoding),
+        "    numbers: %s" % prepared.number_format.describe(),
+        "    dates: %s order%s"
+        % (
+            prepared.date_order.order,
+            "" if prepared.date_order.confident else " (no decisive evidence, day first assumed)",
+        ),
+        "    repairs: %s" % _repair_summary(prepared),
+    ]
+    return lines
+
+
+def _where(finding: Finding) -> str:
+    parts = []
+    if finding.line_a is not None:
+        parts.append("a line %d" % finding.line_a)
+    if finding.line_b is not None:
+        parts.append("b line %d" % finding.line_b)
+    return " ".join(parts)
+
+
+def _detail_text(finding: Finding) -> str:
+    if not finding.detail:
+        return ""
+    preferred = [
+        "amount_a",
+        "amount_b",
+        "amount",
+        "delta",
+        "tolerance",
+        "date_a",
+        "date_b",
+        "date",
+        "count",
+        "count_a",
+        "count_b",
+        "column",
+        "value_a",
+        "value_b",
+        "lines",
+    ]
+    pieces = []
+    for key in preferred:
+        if key in finding.detail:
+            pieces.append("%s=%s" % (key, finding.detail[key]))
+    for key, value in finding.detail.items():
+        if key in preferred or key in ("line", "line_a", "line_b", "side"):
+            continue
+        pieces.append("%s=%s" % (key, value))
+    return " ".join(pieces)
+
+
+def _finding_lines(findings: Sequence[Finding], marker: str, indent: str = "  ") -> List[str]:
+    lines = []
+    for index, finding in enumerate(findings, start=1):
+        where = _where(finding)
+        detail = _detail_text(finding)
+        head = "%s%2d. %-26s key=%s" % (indent, index, finding.code, finding.key or "<none>")
+        if where:
+            head += "  (%s)" % where
+        lines.append(head)
+        lines.append("%s    %s" % (indent, finding.message))
+        if detail:
+            lines.append("%s    %s" % (indent, detail))
+    return lines
+
+
+def render_text(
+    result: MatchResult,
+    config: MatchConfig,
+    left: Prepared,
+    right: Prepared,
+    max_findings: int = 200,
+    show_notes: bool = True,
+) -> str:
+    differences = result.differences
+    notes = result.notes
+    lines: List[str] = []
+    lines.append("ledgerdiff %s" % __version__)
+    lines.append("comparing %s with %s" % (left.table.path, right.table.path))
+    lines.append(
+        "key: %s, amount: %s, date: %s"
+        % (", ".join(config.key_columns), config.amount_column, config.date_column)
+    )
+    lines.append("tolerance: %s" % config.tolerance.describe())
+    lines.append("date comparison: %s granularity" % config.date_granularity)
+    lines.append("")
+    lines.append("Files")
+    lines.extend(_file_lines(left, "a"))
+    lines.extend(_file_lines(right, "b"))
+    lines.append("")
+    lines.append("Differences: %d" % len(differences))
+    shown = differences[:max_findings]
+    lines.extend(_finding_lines(shown, "!"))
+    if len(differences) > len(shown):
+        lines.append("  ... %d more difference(s) not shown" % (len(differences) - len(shown)))
+    if show_notes:
+        lines.append("")
+        lines.append("Notes: %d" % len(notes))
+        shown_notes = notes[:max_findings]
+        lines.extend(_finding_lines(shown_notes, "-"))
+        if len(notes) > len(shown_notes):
+            lines.append("  ... %d more note(s) not shown" % (len(notes) - len(shown_notes)))
+    exit_code = 1 if differences else 0
+    lines.append("")
+    lines.append(
+        "Summary: %d row(s) matched, %d difference(s), %d note(s), exit code %d"
+        % (result.matched, len(differences), len(notes), exit_code)
+    )
+    return "\n".join(lines)
+
+
+def _finding_dict(finding: Finding) -> Dict[str, object]:
+    return {
+        "code": finding.code,
+        "key": finding.key,
+        "line_a": finding.line_a,
+        "line_b": finding.line_b,
+        "message": finding.message,
+        "detail": finding.detail,
+    }
+
+
+def render_json(
+    result: MatchResult,
+    config: MatchConfig,
+    left: Prepared,
+    right: Prepared,
+) -> str:
+    differences = result.differences
+    payload = {
+        "tool": "ledgerdiff",
+        "version": __version__,
+        "config": {
+            "key": list(config.key_columns),
+            "amount": config.amount_column,
+            "date": config.date_column,
+            "compare": list(config.compare_columns),
+            "tolerance": {
+                "absolute": str(config.tolerance.absolute),
+                "relative_percent": None
+                if config.tolerance.relative_percent is None
+                else str(config.tolerance.relative_percent),
+                "relative_cap": None
+                if config.tolerance.relative_cap is None
+                else str(config.tolerance.relative_cap),
+                "inclusive": config.tolerance.inclusive,
+            },
+            "date_granularity": config.date_granularity,
+        },
+        "files": {
+            "a": {
+                "path": left.table.path,
+                "rows": len(left.table.rows),
+                "delimiter": left.table.delimiter,
+                "encoding": left.table.encoding,
+                "number_format": {
+                    "decimal_separator": left.number_format.decimal_separator,
+                    "thousands_separator": left.number_format.thousands_separator,
+                },
+                "date_order": left.date_order.order,
+                "date_order_confident": left.date_order.confident,
+                "repairs": left.table.repair_counts(),
+            },
+            "b": {
+                "path": right.table.path,
+                "rows": len(right.table.rows),
+                "delimiter": right.table.delimiter,
+                "encoding": right.table.encoding,
+                "number_format": {
+                    "decimal_separator": right.number_format.decimal_separator,
+                    "thousands_separator": right.number_format.thousands_separator,
+                },
+                "date_order": right.date_order.order,
+                "date_order_confident": right.date_order.confident,
+                "repairs": right.table.repair_counts(),
+            },
+        },
+        "summary": {
+            "matched": result.matched,
+            "differences": len(differences),
+            "notes": len(result.notes),
+            "exit_code": 1 if differences else 0,
+            "codes": result.stats,
+        },
+        "differences": [_finding_dict(finding) for finding in differences],
+        "notes": [_finding_dict(finding) for finding in result.notes],
+    }
+    return json.dumps(payload, indent=2, sort_keys=False)

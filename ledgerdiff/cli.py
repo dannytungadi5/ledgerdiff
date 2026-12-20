@@ -1,0 +1,249 @@
+"""Command line interface for LedgerDiff."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from decimal import Decimal, InvalidOperation
+from typing import List, Optional, Sequence
+
+from . import __version__
+from .csvio import read_table
+from .matching import MatchConfig, Tolerance, match, prepare_table
+from .model import InputError, UsageError
+from .report import render_json, render_text
+
+EXIT_OK = 0
+EXIT_DIFFERENCES = 1
+EXIT_USAGE = 2
+EXIT_INPUT = 3
+
+_DELIMITER_ALIASES = {
+    "comma": ",",
+    "semicolon": ";",
+    "tab": "\t",
+    "pipe": "|",
+    "\\t": "\t",
+}
+
+
+def _decimal_option(value: str, flag: str) -> Decimal:
+    try:
+        return Decimal(str(value).strip())
+    except (InvalidOperation, AttributeError):
+        raise UsageError("%s expects a number, got %r" % (flag, value))
+
+
+def _delimiter_option(value: Optional[str]) -> Optional[str]:
+    if value is None:
+        return None
+    text = value.strip()
+    if text in _DELIMITER_ALIASES:
+        return _DELIMITER_ALIASES[text]
+    if len(text) == 1:
+        return text
+    raise UsageError(
+        "--delimiter expects one character, or one of: %s"
+        % ", ".join(sorted(_DELIMITER_ALIASES))
+    )
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="ledgerdiff",
+        description=(
+            "Compare two transaction ledgers and explain every mismatch: what "
+            "changed, on which row, and why it does not reconcile."
+        ),
+    )
+    parser.add_argument("left", metavar="FILE_A", help="first ledger (CSV)")
+    parser.add_argument("right", metavar="FILE_B", help="second ledger (CSV)")
+    parser.add_argument(
+        "--key",
+        default="id",
+        help="key column, or several separated by commas (default: id)",
+    )
+    parser.add_argument(
+        "--amount",
+        default="amount",
+        help="amount column (default: amount)",
+    )
+    parser.add_argument(
+        "--date",
+        default="date",
+        help="date column (default: date)",
+    )
+    parser.add_argument(
+        "--compare",
+        default="",
+        help="extra columns compared verbatim, separated by commas",
+    )
+    parser.add_argument(
+        "--tolerance",
+        default="0",
+        help="absolute amount tolerance (default: 0, exact)",
+    )
+    parser.add_argument(
+        "--rel-tolerance",
+        default=None,
+        help="relative amount tolerance in percent; requires --rel-cap",
+    )
+    parser.add_argument(
+        "--rel-cap",
+        default=None,
+        help="largest amount the relative tolerance may forgive",
+    )
+    parser.add_argument(
+        "--tolerance-exclusive",
+        action="store_true",
+        help="treat a difference exactly equal to the tolerance as a difference",
+    )
+    parser.add_argument(
+        "--date-granularity",
+        choices=("day", "instant"),
+        default="day",
+        help="compare dates by UTC calendar day or by exact instant (default: day)",
+    )
+    parser.add_argument(
+        "--date-order",
+        choices=("auto", "dmy", "mdy"),
+        default="auto",
+        help="day-first or month-first numeric dates (default: auto)",
+    )
+    parser.add_argument(
+        "--decimal-separator",
+        choices=(".", ","),
+        default=None,
+        help="force the decimal separator instead of detecting it per file",
+    )
+    parser.add_argument(
+        "--thousands-separator",
+        default=None,
+        help="force the thousands separator instead of detecting it per file",
+    )
+    parser.add_argument(
+        "--delimiter",
+        default=None,
+        help="force the CSV delimiter for both files (comma, semicolon, tab, pipe)",
+    )
+    parser.add_argument(
+        "--encoding",
+        default=None,
+        help="force a file encoding for both files (default: detect per file)",
+    )
+    parser.add_argument(
+        "--format",
+        choices=("text", "json"),
+        default="text",
+        help="report format (default: text)",
+    )
+    parser.add_argument(
+        "--max-findings",
+        type=int,
+        default=200,
+        help="how many findings to print (default: 200)",
+    )
+    parser.add_argument(
+        "--no-notes",
+        action="store_true",
+        help="hide explanatory notes and print differences only",
+    )
+    parser.add_argument(
+        "--version",
+        action="version",
+        version="ledgerdiff %s" % __version__,
+    )
+    return parser
+
+
+def _config_from_args(args: argparse.Namespace) -> MatchConfig:
+    key_columns = [part.strip() for part in args.key.split(",") if part.strip()]
+    if not key_columns:
+        raise UsageError("--key needs at least one column name")
+    compare_columns = [part.strip() for part in args.compare.split(",") if part.strip()]
+
+    absolute = _decimal_option(args.tolerance, "--tolerance")
+    if absolute < 0:
+        raise UsageError("--tolerance cannot be negative")
+    relative = None
+    cap = None
+    if args.rel_tolerance is not None:
+        relative = _decimal_option(args.rel_tolerance, "--rel-tolerance")
+        if relative < 0:
+            raise UsageError("--rel-tolerance cannot be negative")
+        if args.rel_cap is None:
+            raise UsageError("--rel-tolerance needs --rel-cap so a percentage cannot forgive any size of difference")
+        cap = _decimal_option(args.rel_cap, "--rel-cap")
+        if cap < 0:
+            raise UsageError("--rel-cap cannot be negative")
+    elif args.rel_cap is not None:
+        raise UsageError("--rel-cap only makes sense together with --rel-tolerance")
+
+    tolerance = Tolerance(
+        absolute=absolute,
+        relative_percent=relative,
+        relative_cap=cap,
+        inclusive=not args.tolerance_exclusive,
+    )
+    return MatchConfig(
+        key_columns=tuple(key_columns),
+        amount_column=args.amount,
+        date_column=args.date,
+        compare_columns=tuple(compare_columns),
+        tolerance=tolerance,
+        date_granularity=args.date_granularity,
+    )
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+
+    try:
+        config = _config_from_args(args)
+        delimiter = _delimiter_option(args.delimiter)
+        left_table = read_table(args.left, delimiter=delimiter, encoding=args.encoding)
+        right_table = read_table(args.right, delimiter=delimiter, encoding=args.encoding)
+        left = prepare_table(
+            left_table,
+            "a",
+            config,
+            decimal_separator=args.decimal_separator,
+            thousands_separator=args.thousands_separator,
+        )
+        right = prepare_table(
+            right_table,
+            "b",
+            config,
+            decimal_separator=args.decimal_separator,
+            thousands_separator=args.thousands_separator,
+        )
+        result = match(left, right, config)
+        if args.format == "json":
+            sys.stdout.write(render_json(result, config, left, right) + "\n")
+        else:
+            sys.stdout.write(
+                render_text(
+                    result,
+                    config,
+                    left,
+                    right,
+                    max_findings=args.max_findings,
+                    show_notes=not args.no_notes,
+                )
+                + "\n"
+            )
+    except UsageError as error:
+        sys.stderr.write("ledgerdiff: %s\n" % error.message)
+        return EXIT_USAGE
+    except InputError as error:
+        sys.stderr.write("ledgerdiff: %s\n" % error.message)
+        return EXIT_INPUT
+    except BrokenPipeError:  # pragma: no cover - only when piping into head
+        return EXIT_OK
+
+    return EXIT_DIFFERENCES if result.differences else EXIT_OK
+
+
+if __name__ == "__main__":  # pragma: no cover
+    sys.exit(main())
