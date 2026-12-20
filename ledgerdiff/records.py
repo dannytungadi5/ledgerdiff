@@ -54,6 +54,20 @@ class Prepared:
 def _clean_key(value: str) -> str:
     return " ".join((value or "").split())
 
+
+def normalize_account(value: Optional[str]) -> Optional[str]:
+    """The one account spelling rule, shared by every path that groups rows.
+
+    An account name is compared after the same clean-up wherever it is read: the
+    whole-file path and the account partition both call this, so a name with
+    doubled internal spaces or padding is one account in both. Returning
+    ``None`` for an empty cell keeps the empty group out of the account
+    comparison, which is the behaviour the whole-file path already had.
+    """
+
+    text = " ".join((value or "").split())
+    return text or None
+
 def _clean_value(value: str) -> str:
     return " ".join((value or "").split())
 
@@ -159,13 +173,12 @@ def prepare_table(
 
         account = None
         if account_index is not None:
-            account = _clean_key(row.values[account_index])
-            if account == "":
-                # An empty account cell is not an account called "unknown", and
-                # it is not a defect in the row either: the row keeps no
-                # account, is grouped with the other empty cells, and the run
-                # says once how many rows that group holds.
-                account = None
+            # One rule for every path: normalize_account collapses internal
+            # whitespace the way the account partition does, and an empty cell
+            # is not an account called "unknown" but no account at all, so the
+            # row is grouped with the other empty cells and the run says once
+            # how many rows that group holds.
+            account = normalize_account(row.values[account_index])
 
         values = {
             normalize_header(name): _clean_value(table.value_at(row, name))

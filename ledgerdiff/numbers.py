@@ -86,6 +86,16 @@ class ParsedNumber:
 
 
 def _strip_wrappers(text: str) -> "tuple[str, bool, List[Repair]]":
+    """Strip the accounting wrappers, in whatever order they were written.
+
+    Parentheses, a sign, a currency word and a currency symbol can appear in any
+    order: ``-USD 1,234.00``, ``USD -1,234.00``, ``($1,234.00)`` and
+    ``1,234.00 USD-`` all mean the same amount. The strip therefore repeats
+    until nothing changes, instead of assuming the sign comes last, which read
+    ``-USD 1,234.00`` as unparseable because the code word was no longer at
+    either end of the cell.
+    """
+
     repairs: List[Repair] = []
     raw = text if isinstance(text, str) else ("" if text is None else str(text))
     value = unicodedata.normalize("NFKC", raw)
@@ -96,47 +106,56 @@ def _strip_wrappers(text: str) -> "tuple[str, bool, List[Repair]]":
         return "", False, repairs
 
     negative = False
-    if value.startswith("(") and value.endswith(")"):
-        negative = True
-        value = value[1:-1].strip()
-        repairs.append(
-            Repair("negative_parentheses", "parentheses read as a negative amount")
-        )
-
+    parenthesised = False
     changed = True
     while changed:
         changed = False
+        value = value.strip()
+        if not value:
+            break
+        if len(value) > 2 and value.startswith("(") and value.endswith(")"):
+            if not parenthesised:
+                repairs.append(
+                    Repair("negative_parentheses", "parentheses read as a negative amount")
+                )
+                parenthesised = True
+            negative = not negative
+            value = value[1:-1].strip()
+            changed = True
+            continue
+        if value[0] in "-+":
+            if value[0] == "-":
+                negative = not negative
+            value = value[1:].strip()
+            changed = True
+            continue
+        if value[-1] in "-+":
+            if value[-1] == "-":
+                negative = not negative
+            value = value[:-1].strip()
+            changed = True
+            continue
         lowered = value.lower()
         for word in _CURRENCY_WORDS:
             if lowered.startswith(word):
                 value = value[len(word) :].strip()
-                changed = True
                 repairs.append(Repair("currency_marker", "currency code removed"))
+                changed = True
                 break
             if lowered.endswith(word) and len(value) > len(word):
                 value = value[: -len(word)].strip()
-                changed = True
                 repairs.append(Repair("currency_marker", "currency code removed"))
+                changed = True
                 break
         if changed:
             continue
         for symbol in _CURRENCY_SYMBOLS:
             if symbol in value:
                 value = value.replace(symbol, "").strip()
-                changed = True
                 repairs.append(Repair("currency_marker", "currency symbol removed"))
+                changed = True
                 break
 
-    if value.startswith("-"):
-        negative = not negative
-        value = value[1:].strip()
-    elif value.startswith("+"):
-        value = value[1:].strip()
-    if value.endswith("-"):
-        negative = not negative
-        value = value[:-1].strip()
-    elif value.endswith("+"):
-        value = value[:-1].strip()
     return value, negative, repairs
 
 

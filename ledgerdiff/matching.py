@@ -823,7 +823,13 @@ def _link_decisions(result: MatchResult) -> None:
                 take(by_row[(side, line)])
         account = (finding.detail or {}).get("account") or ""
         if not chosen:
-            for decision in by_key.get(finding.key, []):
+            candidates = by_key.get(finding.key, [])
+            if len({decision.account for decision in candidates}) > 1 and not account:
+                # The same key text in more than one account: the text alone no
+                # longer names a group, so this finding is left without a
+                # decision rather than pointed at another account's.
+                candidates = []
+            for decision in candidates:
                 if account and decision.account and account != decision.account:
                     continue
                 take(decision)
@@ -980,17 +986,31 @@ def explain_decision(
     chosen_accounts = {
         decision.account for decision in chosen if decision.account is not None
     }
+    chosen_account_values = {decision.account for decision in chosen}
+
+    def belongs(finding: Finding) -> bool:
+        """Whether an account level finding is about the group being explained.
+
+        A finding that names its decision, or its account, is taken. A finding
+        that only shares the key text is taken only when it names no account at
+        all, because the same key can exist in two accounts and a note from one
+        of them must not appear under the other.
+        """
+
+        if chosen_ids & set(finding.decision_ids):
+            return True
+        detail_account = (finding.detail or {}).get("account") or None
+        if detail_account is not None:
+            return detail_account in chosen_account_values
+        return finding.key == key_value
+
     aggregates = [
         finding
         for finding in result.findings
         if finding.line_a is None
         and finding.line_b is None
         and finding.code not in ("column_missing_in_b", "column_missing_in_a")
-        and (
-            finding.key == key_value
-            or (finding.detail or {}).get("account") in chosen_accounts
-            or bool(chosen_ids & set(finding.decision_ids))
-        )
+        and belongs(finding)
     ]
     if aggregates:
         lines.append("account level findings:")
