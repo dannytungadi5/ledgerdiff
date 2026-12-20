@@ -69,6 +69,12 @@ def _safe(text: str) -> str:
     return "".join(out)
 
 
+def escape_text(text: str) -> str:
+    """Public form of the report escaping, for any line printed to a terminal."""
+
+    return _safe(text)
+
+
 def _where(finding: Finding) -> str:
     parts = []
     if finding.line_a is not None:

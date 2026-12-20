@@ -364,9 +364,15 @@ def read_table(
             % (path, size, max_bytes)
         )
     try:
-        raw = file_path.read_bytes()
+        with file_path.open("rb") as handle:
+            raw = handle.read(max_bytes + 1)
     except OSError as error:
         raise InputError("%s: cannot be read (%s)" % (path, error.strerror))
+    if len(raw) > max_bytes:
+        raise InputError(
+            "%s: more than the %d byte limit; raise it with --max-bytes"
+            % (path, max_bytes)
+        )
 
     if not raw.strip():
         raise InputError("%s: file is empty" % path)

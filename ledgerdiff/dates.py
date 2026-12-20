@@ -128,6 +128,8 @@ def _offset(text: Optional[str]) -> Optional[timezone]:
     body = token[1:].replace(":", "")
     hours = int(body[:2])
     minutes = int(body[2:4]) if len(body) >= 4 else 0
+    if hours > 23 or minutes > 59:
+        raise ValueError("offset %r is outside the real range -23:59 to +23:59" % token)
     return timezone(sign * timedelta(hours=hours, minutes=minutes))
 
 
@@ -192,7 +194,18 @@ def parse_date(text: str, order: Optional[DateOrder] = None) -> ParsedDate:
         year, month, day, hour, minute = (int(match.group(i)) for i in range(1, 6))
         second = int(match.group(6) or 0)
         micro = int((match.group(7) or "0").ljust(6, "0")[:6])
-        zone = _offset(match.group(8))
+        try:
+            zone = _offset(match.group(8))
+        except ValueError:
+            return ParsedDate(
+                raw,
+                repairs=[
+                    Repair(
+                        "invalid_offset",
+                        "%r carries a UTC offset outside -23:59 to +23:59" % raw,
+                    )
+                ],
+            )
         try:
             moment = datetime(year, month, day, hour, minute, second, micro, tzinfo=zone)
         except ValueError:

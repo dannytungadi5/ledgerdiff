@@ -193,8 +193,12 @@ def prepare_directory(
     root = Path(path)
     if not root.is_dir():
         raise InputError("%s: is not a directory" % path)
+    try:
+        entries = sorted(root.iterdir())
+    except OSError as error:
+        raise InputError("%s: cannot be listed (%s)" % (path, error.strerror))
     files: List[Path] = []
-    for child in sorted(root.iterdir()):
+    for child in entries:
         if child.name.startswith("."):
             continue
         if not child.is_file():

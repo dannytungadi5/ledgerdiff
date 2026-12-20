@@ -20,13 +20,14 @@ from .matching import (
     prepare_table,
 )
 from .model import InputError, UsageError
-from .report import render_json, render_text
+from .report import escape_text, render_json, render_text
 from .status import (
     EXIT_DIFFERENCES,
     EXIT_INPUT,
     EXIT_OK,
     EXIT_OUTPUT,
     EXIT_USAGE,
+    OutputError,
     exit_code_for,
 )
 
@@ -277,8 +278,13 @@ def _silence_stdout() -> None:
 
 
 def _write(text: str) -> None:
-    sys.stdout.write(text)
-    sys.stdout.flush()
+    """Write the report, turning any failure into an output status."""
+
+    try:
+        sys.stdout.write(text)
+        sys.stdout.flush()
+    except (BrokenPipeError, OSError) as error:
+        raise OutputError(str(error))
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
@@ -358,10 +364,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             lines = explain_key(left, right, config, args.explain_key)
             if not lines:
                 sys.stderr.write(
-                    "ledgerdiff: key %r was not found in either file\n" % args.explain_key
+                    "ledgerdiff: key %r was not found in either file\n"
+                    % escape_text(args.explain_key)
                 )
                 return EXIT_INPUT
-            _write("\n".join(lines) + "\n")
+            _write("\n".join(escape_text(line) for line in lines) + "\n")
             return EXIT_OK
         result = match(left, right, config)
         if args.format == "json":
@@ -384,10 +391,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     except InputError as error:
         sys.stderr.write("ledgerdiff: %s\n" % error.message)
         return EXIT_INPUT
-    except (BrokenPipeError, OSError) as error:
+    except OutputError as error:
         _silence_stdout()
         sys.stderr.write("ledgerdiff: the report could not be written (%s)\n" % error)
         return EXIT_OUTPUT
+    except OSError as error:
+        sys.stderr.write("ledgerdiff: %s\n" % error)
+        return EXIT_INPUT
 
     return exit_code_for(result)
 

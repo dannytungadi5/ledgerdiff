@@ -16,6 +16,14 @@ EXIT_OUTPUT = 4
 
 UNREADABLE_CODES = ("unparseable_amount", "unparseable_date")
 
+
+class OutputError(Exception):
+    """The report could not be written.
+
+    Kept separate from an input failure so a caller can tell a broken pipe or
+    a full disk from a ledger it could not read.
+    """
+
 STATUS_MEANINGS = {
     EXIT_OK: "the two ledgers reconcile",
     EXIT_DIFFERENCES: "at least one difference was found",
