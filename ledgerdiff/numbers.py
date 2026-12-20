@@ -140,15 +140,24 @@ def _strip_wrappers(text: str) -> "tuple[str, bool, List[Repair]]":
     return value, negative, repairs
 
 
-def infer_number_format(cells: Iterable[str]) -> NumberFormat:
-    """Detect the decimal and thousands separators used by one file."""
+class NumberFormatVotes:
+    """Separator evidence collected one cell at a time.
 
-    decimal_votes: Dict[str, int] = {}
-    group_votes: Dict[str, int] = {}
-    for cell in cells:
+    ``infer_number_format`` is this object run over a whole file. The account
+    partition feeds the same object while it streams a file, so both paths
+    decide the format from the same cells in the same order.
+    """
+
+    def __init__(self) -> None:
+        self.decimal_votes: Dict[str, int] = {}
+        self.group_votes: Dict[str, int] = {}
+
+    def add(self, cell: str) -> None:
+        decimal_votes = self.decimal_votes
+        group_votes = self.group_votes
         core, _negative, _repairs = _strip_wrappers(cell)
         if not core:
-            continue
+            return
         for separator in (".", ","):
             if separator not in core:
                 continue
@@ -172,25 +181,37 @@ def infer_number_format(cells: Iterable[str]) -> NumberFormat:
                 if other in core:
                     group_votes[separator] = group_votes.get(separator, 0) + 1
 
-    evidence: Dict[str, int] = {}
-    for separator, votes in decimal_votes.items():
-        evidence["decimal %r" % separator] = votes
-    for separator, votes in group_votes.items():
-        evidence["thousands %r" % separator] = votes
+    def result(self) -> NumberFormat:
+        decimal_votes = self.decimal_votes
+        group_votes = self.group_votes
+        evidence: Dict[str, int] = {}
+        for separator, votes in decimal_votes.items():
+            evidence["decimal %r" % separator] = votes
+        for separator, votes in group_votes.items():
+            evidence["thousands %r" % separator] = votes
 
-    decimal_separator: Optional[str] = None
-    if decimal_votes:
-        decimal_separator = max(decimal_votes.items(), key=lambda item: item[1])[0]
-    thousands_separator: Optional[str] = None
-    if group_votes:
-        candidate = max(group_votes.items(), key=lambda item: item[1])[0]
-        if candidate != decimal_separator:
-            thousands_separator = candidate
-    if decimal_separator == "." and thousands_separator is None and "," in group_votes:
-        thousands_separator = ","
-    if decimal_separator == "," and thousands_separator is None and "." in group_votes:
-        thousands_separator = "."
-    return NumberFormat(decimal_separator, thousands_separator, evidence)
+        decimal_separator: Optional[str] = None
+        if decimal_votes:
+            decimal_separator = max(decimal_votes.items(), key=lambda item: item[1])[0]
+        thousands_separator: Optional[str] = None
+        if group_votes:
+            candidate = max(group_votes.items(), key=lambda item: item[1])[0]
+            if candidate != decimal_separator:
+                thousands_separator = candidate
+        if decimal_separator == "." and thousands_separator is None and "," in group_votes:
+            thousands_separator = ","
+        if decimal_separator == "," and thousands_separator is None and "." in group_votes:
+            thousands_separator = "."
+        return NumberFormat(decimal_separator, thousands_separator, evidence)
+
+
+def infer_number_format(cells: Iterable[str]) -> NumberFormat:
+    """Detect the decimal and thousands separators used by one file."""
+
+    votes = NumberFormatVotes()
+    for cell in cells:
+        votes.add(cell)
+    return votes.result()
 
 
 MAX_AMOUNT_MAGNITUDE = Decimal("1e30")

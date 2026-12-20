@@ -72,8 +72,17 @@ def prepare_table(
     config: MatchConfig,
     decimal_separator: Optional[str] = None,
     thousands_separator: Optional[str] = None,
+    number_format: Optional[NumberFormat] = None,
+    date_order: Optional[DateOrder] = None,
 ) -> Prepared:
-    """Turn a parsed table into normalised records."""
+    """Turn a parsed table into normalised records.
+
+    ``number_format`` and ``date_order`` let a caller hand in a convention that
+    was decided somewhere else. The account partition decides both once per
+    file, from the same cells in the same order as this function would see
+    them, so every account is read under the file's convention rather than
+    under its own small sample.
+    """
 
     key_indexes = [_require_column(table, name, "key") for name in config.key_columns]
     amount_index = _require_column(table, config.amount_column, "amount")
@@ -83,7 +92,16 @@ def prepare_table(
     account_index = None
     if config.account_column:
         account_index = _require_column(table, config.account_column, "account")
-    number_format = infer_number_format(row.values[amount_index] for row in table.rows)
+    if number_format is None:
+        number_format = infer_number_format(
+            row.values[amount_index] for row in table.rows
+        )
+    else:
+        number_format = NumberFormat(
+            number_format.decimal_separator,
+            number_format.thousands_separator,
+            dict(number_format.evidence),
+        )
     if decimal_separator is not None:
         number_format.decimal_separator = decimal_separator
     if thousands_separator is not None:
@@ -95,9 +113,10 @@ def prepare_table(
                 compare_columns.append(column)
     for column in compare_columns:
         _require_column(table, column, "compare")
-    date_order = infer_date_order(row.values[date_index] for row in table.rows)
     if config.date_order in ("dmy", "mdy"):
         date_order = DateOrder(config.date_order, True, {"forced": 1})
+    elif date_order is None:
+        date_order = infer_date_order(row.values[date_index] for row in table.rows)
 
     header_map: Dict[str, str] = {}
     for column in table.header:

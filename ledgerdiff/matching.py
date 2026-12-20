@@ -460,11 +460,34 @@ def _double_post_findings(
     return findings
 
 
-def match(left: Prepared, right: Prepared, config: MatchConfig) -> MatchResult:
+@dataclass
+class ColumnPlan:
+    """Which columns two sides can compare, decided once for a whole file.
+
+    The account partition decides this once from the two headers and hands the
+    same plan to every account, so a column that only one file carries is
+    reported once instead of once per account.
+    """
+
+    compared_columns: List[str]
+    compared_keys: List[str]
+    schema_findings: List[Finding]
+    ignored_columns: List[str]
+    emit_schema: bool = True
+
+
+def match(
+    left: Prepared,
+    right: Prepared,
+    config: MatchConfig,
+    plan: Optional[ColumnPlan] = None,
+) -> MatchResult:
     """Reconcile two prepared tables.
 
     Account presence findings are decided here, over the whole account set,
-    because one account can only be missing relative to all the others.
+    because one account can only be missing relative to all the others. A
+    caller that matches one account at a time passes ``plan`` so the column
+    comparison is decided once for the file rather than once per account.
     """
 
     result = MatchResult()
@@ -493,16 +516,18 @@ def match(left: Prepared, right: Prepared, config: MatchConfig) -> MatchResult:
     clean_left = [record for record in left.records if not record.problems]
     clean_right = [record for record in right.records if not record.problems]
 
-    compared_columns, compared_keys, schema_findings, ignored_columns = _harmonise_columns(
-        left, right, config
-    )
-    result.compared_columns = compared_columns
-    result.compared_keys = compared_keys
-    result.ignored_columns = ignored_columns
+    if plan is None:
+        plan = ColumnPlan(*_harmonise_columns(left, right, config))
+    compared_columns = plan.compared_columns
+    compared_keys = plan.compared_keys
+    result.compared_columns = list(compared_columns)
+    result.compared_keys = list(compared_keys)
+    result.ignored_columns = list(plan.ignored_columns)
     result.column_names = {key: name for key, name in zip(compared_keys, compared_columns)}
-    for finding in schema_findings:
-        result.findings.append(finding)
-        stats[finding.code] += 1
+    if plan.emit_schema:
+        for finding in plan.schema_findings:
+            result.findings.append(finding)
+            stats[finding.code] += 1
 
     has_accounts = bool(config.account_column)
     presence_findings, missing_in_b, missing_in_a = _account_presence_findings(
