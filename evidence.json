@@ -1,49 +1,49 @@
 {
   "run": {
     "date": "2026-12-20",
-    "window": "21:48 to 21:52 UTC",
+    "window": "22:08 to 22:11 UTC",
     "python": "3.10.12",
     "platform": "Linux-7.3.4-x86_64-with-glibc2.35",
-    "commit": "c2f30bbdc277a023719afb869f406a3ad9261c5a",
+    "commit": "48a24c1c36ffe1e073916703ea85aed7c1aca71a",
     "clean": true,
     "changed_files": [],
     "provenance": "recorded",
-    "tree_fingerprint": "0c16ed81dea83b13476b0137c0ff9a8a7c272390",
+    "tree_fingerprint": "e8af1db08b35a7cd9391a2b0b6b0067d85c24385",
     "ci_workflow": "https://github.com/dannytungadi5/ledgerdiff/actions/workflows/verify.yml"
   },
   "tests": {
-    "discovered": 368,
-    "run": 368,
-    "passed": 368,
+    "discovered": 371,
+    "run": 371,
+    "passed": 371,
     "failed": 0,
     "errors": 0,
     "skipped": 0,
-    "seconds": 42.781,
-    "tail": "................................................................................................................................................................................................................................................................................................................................................................................\n----------------------------------------------------------------------\nRan 368 tests in 42.781s\n\nOK"
+    "seconds": 44.888,
+    "tail": "...................................................................................................................................................................................................................................................................................................................................................................................\n----------------------------------------------------------------------\nRan 371 tests in 44.888s\n\nOK"
   },
   "verify": {
     "checks": 7,
     "passed": 6,
     "failed": 0,
     "skipped": 1,
-    "tests_ran": 368,
-    "output": "selector: key 'K1'\n\ndecision: d33495c5b  key: K1\nrows: 1 paired, 0 only in a, 0 only in b\n\na rows:\n  line 2    amount=10                 date=2026-01-01               file=a.csv  paired with b line 2\n\nb rows:\n  line 2    amount=11                 date=2026-01-01               file=b.csv  paired with a line 2\n\nchosen pairing:\n  a2    <-> b2     cost 2 1 0 0.090909 0\n\n\nLedgerDiff self verification 2026-12-20T21:51:13+00:00\n\nrecord = the check compares against the recorded run in evidence.json\nlocal  = the check measures this checkout only and has no recorded counterpart\n\n[pass] test suite               record 368 tests ran, 368 passed, 0 failed, 0 skipped\n[pass] example reconciliation   local  4 differences, exit code 1, reasons amount_outside_tolerance, duplicate_count_mismatch, only_in_a, only_in_b\n[pass] hostile input            local  exit code 3, no traceback: True\n[pass] README example output    local  the README example block matches this run line for line\n[pass] counts vs the record     record the 368 tests this run counted are the 368 the record holds\n[skip] checkout vs the record   record this working tree has 3 uncommitted file(s) (README.md, RESULTS.md, evidence.json), so it is not the tree the record describes; the checks that re-measure the code still ran\n[pass] docs vs the record       record README.md and RESULTS.md match evidence.json\n\nResult: 6/7 checks passed, 0 failed, 1 skipped, 368 tests ran\nCompared against the record: 4 of 7 checks. The other 3 measure this checkout only."
+    "tests_ran": 371,
+    "output": "selector: key 'K1'\n\ndecision: d33495c5b  key: K1\nrows: 1 paired, 0 only in a, 0 only in b\n\na rows:\n  line 2    amount=10                 date=2026-01-01               file=a.csv  paired with b line 2\n\nb rows:\n  line 2    amount=11                 date=2026-01-01               file=b.csv  paired with a line 2\n\nchosen pairing:\n  a2    <-> b2     cost 2 1 0 0.090909 0\n\n\nLedgerDiff self verification 2026-12-20T22:10:53+00:00\n\nrecord = the check compares against the recorded run in evidence.json\nlocal  = the check measures this checkout only and has no recorded counterpart\n\n[pass] test suite               record 371 tests ran, 371 passed, 0 failed, 0 skipped\n[pass] example reconciliation   local  4 differences, exit code 1, reasons amount_outside_tolerance, duplicate_count_mismatch, only_in_a, only_in_b\n[pass] hostile input            local  exit code 3, no traceback: True\n[pass] README example output    local  the README example block matches this run line for line\n[pass] counts vs the record     record the 371 tests this run counted are the 371 the record holds\n[skip] checkout vs the record   record this working tree has 3 uncommitted file(s) (README.md, RESULTS.md, evidence.json), so it is not the tree the record describes; the checks that re-measure the code still ran\n[pass] docs vs the record       record README.md and RESULTS.md match evidence.json\n\nResult: 6/7 checks passed, 0 failed, 1 skipped, 371 tests ran\nCompared against the record: 4 of 7 checks. The other 3 measure this checkout only."
   },
   "fuzz": {
     "cases": 300,
     "corpus_files": 7,
     "crashes": 0,
     "timeouts": 0,
-    "seconds": 17.099,
-    "output": "seed: 11\ncorpus files: 7\ncases: 300\ncrashes: 0\ntimeouts: 0\nexit codes: 0 x6, 1 x45, 3 x249\nseconds: 17.099"
+    "seconds": 17.695,
+    "output": "seed: 11\ncorpus files: 7\ncases: 300\ncrashes: 0\ntimeouts: 0\nexit codes: 0 x6, 1 x45, 3 x249\nseconds: 17.695"
   },
   "benchmark": {
     "rows_a": 20000,
     "rows_b": 19626,
     "matched": 19626,
     "differences": 1197,
-    "seconds": 3.216,
-    "peak_memory_mib": 109.3,
-    "output": "seed: 7\nrows in a: 20000\nrows in b: 19626\nbytes in a: 635599\nbytes in b: 623712\nmatched rows: 19626\ndifferences: 1197\nnotes: 0\nseconds: 3.216\npeak memory MiB: 109.3\nexit code: 1"
+    "seconds": 3.311,
+    "peak_memory_mib": 109.2,
+    "output": "seed: 7\nrows in a: 20000\nrows in b: 19626\nbytes in a: 635599\nbytes in b: 623712\nmatched rows: 19626\ndifferences: 1197\nnotes: 0\nseconds: 3.311\npeak memory MiB: 109.2\nexit code: 1"
   }
 }
