@@ -285,6 +285,23 @@ class EveryScratchFailureWearsTheSameMask(unittest.TestCase):
         with self.assertRaises(SpoolError):
             spool._flush("finding")
 
+    def test_a_failed_copy_is_a_spool_error(self) -> None:
+        from unittest import mock
+
+        from ledgerdiff.spool import Spool, SpoolError
+
+        source = Spool()
+        self.addCleanup(source.close)
+        target = Spool()
+        self.addCleanup(target.close)
+        source.write("finding", {"code": "x"})
+        with mock.patch.object(
+            Spool, "_handle", side_effect=OSError(28, "No space left on device")
+        ):
+            with self.assertRaises(SpoolError) as caught:
+                target.copy("finding", source)
+        self.assertIn("the ledgers were not the problem", str(caught.exception))
+
     def test_a_failed_read_back_is_a_spool_error(self) -> None:
         from unittest import mock
 
@@ -298,3 +315,66 @@ class EveryScratchFailureWearsTheSameMask(unittest.TestCase):
         with mock.patch.object(_Path, "open", side_effect=OSError(5, "Input/output error")):
             with self.assertRaises(SpoolError):
                 list(spool.read("finding"))
+
+
+class ASpoollessRunIsEstimatedBeforeItStarts(unittest.TestCase):
+    """A run with no scratch file holds its report, and is charged for it.
+
+    The spooled estimate describes a run that writes as it goes. When the
+    scratch file cannot be opened the run holds the same findings in memory, so
+    the in-memory fit is what has to fit; before this check the run went ahead
+    on an estimate that did not describe it.
+    """
+
+    def _run(self, available, spool):
+        import contextlib
+        import io
+        import os
+        from unittest import mock
+
+        from ledgerdiff import cli
+
+        errors = io.StringIO()
+        original = cli.Spool
+        cli.Spool = spool
+        try:
+            with mock.patch.dict(
+                os.environ, {"LEDGERDIFF_AVAILABLE_BYTES": str(available)}
+            ):
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(errors):
+                    code = cli.main(
+                        [
+                            str(ROOT / "examples" / "ledger_a.csv"),
+                            str(ROOT / "examples" / "ledger_b.csv"),
+                        ]
+                    )
+        finally:
+            cli.Spool = original
+        return code, errors.getvalue()
+
+    def test_a_pair_that_fits_spooled_and_not_in_memory_is_refused(self) -> None:
+        from ledgerdiff import budget
+
+        class Refusing:
+            def __init__(self) -> None:
+                raise OSError(13, "Permission denied")
+
+        left = str(ROOT / "examples" / "ledger_a.csv")
+        right = str(ROOT / "examples" / "ledger_b.csv")
+        total_bytes, total_rows, total_cells = budget.measure_with_cells((left, right))
+        spooled = budget.estimate_peak_bytes(
+            total_bytes, total_rows, False, total_cells
+        )
+        code, stderr = self._run(spooled + 1, Refusing)
+        self.assertEqual(code, 3, stderr[-400:])
+        self.assertIn("scratch file could not be opened", stderr)
+        self.assertIn("--ignore-memory-guard", stderr)
+
+    def test_a_small_pair_still_runs_without_a_scratch_file(self) -> None:
+        class Refusing:
+            def __init__(self) -> None:
+                raise OSError(13, "Permission denied")
+
+        code, stderr = self._run(64 * 1024 * 1024 * 1024, Refusing)
+        self.assertEqual(code, 1, stderr[-400:])
+        self.assertNotIn("scratch file could not be opened", stderr)

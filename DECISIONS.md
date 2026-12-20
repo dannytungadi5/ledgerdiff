@@ -177,7 +177,7 @@ Row and field limits are enforced by the scanner as it reads, not after a full p
 - Code: `ledgerdiff/dates.py` (`_offset`, `parse_date`)
 - Tests: `tests/test_schema.py::DateOffsets`
 
-## 26. Exit 4 is about the output stream and nothing else
+## 26. Exit 4 is about a failed write and nothing else
 
 The first version of the write handler caught every `OSError` in the run, so a directory that could not be listed was reported as a report that could not be written. Writing now raises its own `OutputError` and only that maps to 4; every other `OSError` is an input failure with exit 3, and a directory that cannot be listed says so. The run's own scratch file was added to that code later and deliberately: a full disk while the findings and decisions are being written raises `SpoolError`, which is 4 as well, because it is a failed write on this machine and not a ledger that could not be read. The meaning of 4 is therefore "the report or the run's own scratch file could not be written", in this entry, in `status.py` and in the README's table.
 
@@ -654,3 +654,51 @@ exit-4 summary and the RESULTS line that names the Linux job are in.
 
 - Code: `ledgerdiff/budget.py`, `ledgerdiff/cli.py`, `ledgerdiff/spool.py`, `ledgerdiff/matching.py`
 - Tests: `tests_heavy/test_spool_peak.py`, `tests_heavy/test_calibration.py`, `tests/test_spool_identity.py`, `tests/test_cli.py`
+
+## 55. The guard's own scan and its own message, read again
+
+Four things a reader of the code could catch, each one a place where the guard
+described the run less well than the code could.
+
+**The largest-account scan reads with the reader's delimiter.** The scan that
+finds the largest part split every line on a comma, whatever the reader had
+resolved, so on a semicolon or a tab file the account column was never found,
+the whole row counted as one cell, and the estimate came out low on exactly the
+path the largest-account term was added to protect. `largest_account_cells` now
+takes the delimiter and the encoding the reader resolved and falls back to the
+reader's own two functions when the caller does not know them yet, and it parses
+with the standard csv reader, so a quoted cell holding a delimiter counts as one
+cell here as it does there. `tests/test_budget.py::TheLargestAccountScanReadsWhatTheReaderReads`
+compares the scan's count with the count taken from the rows `read_table` parsed,
+on a semicolon file, a tab file and a quoted comma, and runs the same pair
+through the command line to check that the wired estimate prints the largest
+account's 80 cells rather than the 240 in both files.
+
+**The refusal's terms add up to its own total.** The partitioned message printed
+the cost of every cell while the estimate charged only the largest account's, so
+its numbers did not sum to the total it stated. `budget.terms` now returns the
+four numbers the estimate is made of, `estimate_peak_bytes` and `check` both read
+them from there, and the message names the cell count the estimate charged and
+says it is the largest account's. `::TheRefusalAddsUpToItsOwnTotal` asserts the
+terms sum to the estimate and that the message carries the charged count.
+
+**A run with no scratch file is estimated for the path it will take.** The
+fallback that holds the report in memory when the scratch file cannot be opened
+went straight on from the spooled estimate, which describes a run that writes.
+It is now re-checked against the in-memory fit before it starts, and a pair that
+does not fit that way is refused with exit 3 and a message naming the scratch
+file, the estimate and `--ignore-memory-guard`. The README paragraph that said
+this fallback was the one place the estimate is low now says what the code does,
+and so does entry 54.
+
+The small ones in the same round: the scratch-failure stub covers `copy` as well
+as write, flush and read-back; the README sentence and the heading of entry 26
+no longer narrow exit 4 to the output stream; the RESULTS summary names the Linux
+memory job alongside the three-version suite; the parity paragraph no longer
+excludes `--explain-key`, which the identity tests cover over 60 fixtures; the
+budget docstring says three terms, not two; and the ratio printed beside the
+20,000 by 50 shape was the 600 by 5,000 shape's 1.21, corrected to that shape's
+own 1.17.
+
+- Code: `ledgerdiff/budget.py`, `ledgerdiff/cli.py`
+- Tests: `tests/test_budget.py`, `tests/test_cli.py`
