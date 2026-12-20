@@ -133,3 +133,51 @@ class TheRefusal(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TheCellsOfADirectory(unittest.TestCase):
+    """A directory run has to be estimated on the files it will read."""
+
+    def _pair(self, root: Path, rows: int, columns: int) -> tuple:
+        header = ",".join(["id", "account", "amount", "date"] + ["c%d" % i for i in range(4, columns)])
+        made = []
+        for side in ("left", "right"):
+            directory = root / side
+            directory.mkdir()
+            for account in ("AC-1", "AC-2"):
+                path = directory / ("%s.csv" % account)
+                with path.open("w", encoding="utf-8") as handle:
+                    handle.write(header + "\n")
+                    for index in range(rows):
+                        handle.write(
+                            ",".join(
+                                ["K%d" % index, account, "1", "2026-01-01"]
+                                + ["1"] * (columns - 4)
+                            )
+                            + "\n"
+                        )
+                made.append(path)
+        return root / "left", root / "right", made
+
+    def test_the_cells_of_a_directory_are_the_cells_of_its_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            left, right, files = self._pair(Path(tmp), 5, 6)
+            expected = sum(budget.count_cells((str(path),)) for path in files)
+            self.assertEqual(budget.count_cells((str(left), str(right))), expected)
+            self.assertEqual(expected, 4 * 5 * 6)
+
+    def test_a_directory_run_is_estimated_with_its_cells(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            left, right, _files = self._pair(Path(tmp), 200, 40)
+            total_bytes, total_rows = budget.directory_files((str(left), str(right)))
+            cells = budget.count_cells((str(left), str(right)))
+            without = budget.estimate_peak_bytes(total_bytes, total_rows, partitioned=False)
+            with_cells = budget.estimate_peak_bytes(
+                total_bytes, total_rows, partitioned=False, total_cells=cells
+            )
+            self.assertGreater(with_cells, without, "the cells have to change the estimate")
+            available = (without + with_cells) // 2
+            done = run_cli([str(left), str(right)], env=_stated(available))
+            self.assertEqual(done.returncode, 3, done.stderr[-400:])
+            self.assertIn("cell(s)", done.stderr)
+            self.assertIn("bytes per cell", done.stderr)

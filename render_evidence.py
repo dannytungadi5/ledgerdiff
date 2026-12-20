@@ -71,11 +71,12 @@ def _readme_table(evidence: dict) -> str:
                 tests["skipped"],
                 tests["seconds"],
             ),
-            "| Self verification | `python3 verify.py` | %d/%d checks passed, %d failed, %d tests ran |"
+            "| Self verification | `python3 verify.py` | %d/%d checks passed, %d failed, %d skipped, %d tests ran |"
             % (
                 evidence["verify"]["passed"],
                 evidence["verify"]["checks"],
                 evidence["verify"]["failed"],
+                evidence["verify"]["skipped"],
                 tests["run"],
             ),
             "| Benchmark | `python3 benchmark.py` | %d rows in a, %d rows in b, %d differences, %.3f s, peak memory %.1f MiB |"
@@ -140,11 +141,12 @@ def _results_run(evidence: dict) -> str:
             "| Tests failed, errors, skipped | %d, %d, %d |"
             % (tests["failed"], tests.get("errors", 0), tests["skipped"]),
             "| Suite duration | %.3f s |" % tests["seconds"],
-            "| Self verification | %d/%d checks, %d failed |"
+            "| Self verification | %d/%d checks, %d failed, %d skipped |"
             % (
                 evidence["verify"]["passed"],
                 evidence["verify"]["checks"],
                 evidence["verify"]["failed"],
+                evidence["verify"]["skipped"],
             ),
             "| Fuzz cases, crashes, timeouts, seconds | %d, %d, %d, %.3f |"
             % (
