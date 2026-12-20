@@ -41,7 +41,33 @@ MONEY_CODES = frozenset(
         "only_in_b",
         "balance_mismatch",
         "balance_ok",
+        # An account present on one side only is not listed row by row, so its
+        # total is the only place its money appears. It is the account's own
+        # sum, not a delta, and the rows behind it are not counted again.
+        "account_missing_in_a",
+        "account_missing_in_b",
     }
+)
+
+# Where each code keeps its amount. A tolerance or balance finding carries the
+# delta it measured; a row present on one side carries its own amount; an
+# account missing on a side carries that account's total on the side it has.
+AMOUNT_KEYS = {
+    "amount_outside_tolerance": ("delta",),
+    "within_tolerance": ("delta",),
+    "balance_mismatch": ("delta",),
+    "balance_ok": ("delta",),
+    "only_in_a": ("amount",),
+    "only_in_b": ("amount",),
+    "account_missing_in_a": ("sum_b",),
+    "account_missing_in_b": ("sum_a",),
+}
+
+# What the total is and is not, printed with every summary so the number cannot
+# be read as the money in dispute.
+TOTAL_NOTE = (
+    "the total adds absolute amounts, so money counted under two codes is "
+    "counted twice; it is not the money in dispute"
 )
 
 # Wide enough for the whole exact domain: an amount below 1e30 with at most 30
@@ -81,7 +107,16 @@ class Materiality:
 
     @property
     def total(self) -> Decimal:
-        return sum((code.total for code in self.codes), Decimal(0))
+        # Summed in its own context, at the same precision the per-code totals
+        # were accumulated in, so the headline cannot round differently from the
+        # detail it summarizes.
+        with decimal.localcontext() as context:
+            context.prec = _SUM_PRECISION
+            return sum((code.total for code in self.codes), Decimal(0))
+
+    @property
+    def findings(self) -> int:
+        return sum(code.count for code in self.codes)
 
     @property
     def not_summed(self) -> int:
@@ -92,6 +127,8 @@ class Materiality:
             "codes": [code.as_json() for code in self.codes],
             "total": format_decimal(self.total),
             "not_summed": self.not_summed,
+            "findings": self.findings,
+            "note": TOTAL_NOTE,
         }
 
     def lines(self) -> List[str]:
@@ -100,11 +137,16 @@ class Materiality:
         if not self.codes:
             return ["Materiality by reason code: nothing to total"]
         head = (
-            "Materiality by reason code: %d code(s), %s in all, %d finding(s) "
-            "without a usable amount"
-            % (len(self.codes), format_decimal(self.total), self.not_summed)
+            "Materiality by reason code: %d code(s), %s in all over %d finding(s) "
+            "in the run, %d without an amount"
+            % (
+                len(self.codes),
+                format_decimal(self.total),
+                self.findings,
+                self.not_summed,
+            )
         )
-        rows = [head]
+        rows = [head, "  " + TOTAL_NOTE]
         for code in self.codes:
             if not code.money:
                 amount = "not money"
@@ -122,10 +164,11 @@ class Materiality:
 def _amount(finding) -> Optional[Decimal]:
     """The money one finding carries, or None when it carries none."""
 
-    if finding.code not in MONEY_CODES:
+    keys = AMOUNT_KEYS.get(finding.code)
+    if keys is None:
         return None
     detail = finding.detail or {}
-    for key in ("delta", "amount"):
+    for key in keys:
         value = detail.get(key)
         if value is None or value == "":
             continue

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import json
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Sequence
@@ -354,9 +355,10 @@ def render_text(
         # shape. The block covers the findings this report shows: with
         # --no-notes the notes are hidden above, so they are not summed here.
         lines.append("")
-        lines.extend(
-            summarize(list(differences) + (list(notes) if show_notes else [])).lines()
-        )
+        # The block covers every finding in the run, including the ones this
+        # report hides, and says so: a truncated report and its JSON twin must
+        # summarize the same thing.
+        lines.extend(summarize(itertools.chain(differences, notes)).lines())
     exit_code = exit_code_for(result)
     lines.append("")
     lines.append(
@@ -567,7 +569,7 @@ def iter_json(
             3,
             (
                 "materiality",
-                summarize(list(differences) + list(result.notes)).as_json(),
+                summarize(itertools.chain(differences, result.notes)).as_json(),
             ),
         )
     # The four lists are what make a report large, so each one is written out

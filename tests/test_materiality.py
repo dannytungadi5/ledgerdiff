@@ -85,6 +85,30 @@ class TheSummaryAddsUp(unittest.TestCase):
         )
 
 
+class TheTotalIsExact(unittest.TestCase):
+    """The headline is summed in its own wide context, not the caller's."""
+
+    def test_a_narrow_caller_context_does_not_round_the_total(self) -> None:
+        import decimal
+
+        from ledgerdiff.materiality import Materiality, CodeTotal
+
+        codes = [
+            CodeTotal(code="only_in_a", severity="difference", count=1, total=Decimal("123456789012345678901234567890.123456789")),
+            CodeTotal(code="only_in_b", severity="difference", count=1, total=Decimal("0.000000001")),
+        ]
+        summary = Materiality(codes=codes)
+        with decimal.localcontext() as context:
+            context.prec = 6
+            total = summary.total
+        # The oracle is arithmetic on integers, so no decimal context can round
+        # it: 123456789012345678901234567890.123456789 plus 0.000000001, both
+        # written out at nine decimal places.
+        scaled = 123456789012345678901234567890123456789 + 1
+        expected = "%d.%09d" % (scaled // 10**9, scaled % 10**9)
+        self.assertEqual(format(total, "f"), expected)
+
+
 class TheDefaultReportIsTheRecordedBytes(unittest.TestCase):
     """Without the flag, the report is the report the record holds.
 
@@ -127,8 +151,78 @@ class TheDefaultReportIsTheRecordedBytes(unittest.TestCase):
         self.assertIn("materiality", json.loads(asked["json"]))
 
 
+class TheAccountThatExistsOnOneSideIsCounted(unittest.TestCase):
+    """An account missing on a side is not listed row by row, so its total counts."""
+
+    def test_the_account_total_is_the_money_that_code_carries(self) -> None:
+        summary = summarize(
+            [
+                finding(
+                    "account_missing_in_a",
+                    detail={"account": "AC-3", "rows_b": "4", "sum_b": "1234.56"},
+                ),
+                finding(
+                    "account_missing_in_b",
+                    detail={"account": "AC-4", "rows_a": "2", "sum_a": "10.00"},
+                ),
+            ]
+        )
+        by_code = {code.code: code for code in summary.codes}
+        self.assertEqual(by_code["account_missing_in_a"].total, Decimal("1234.56"))
+        self.assertEqual(by_code["account_missing_in_b"].total, Decimal("10.00"))
+        self.assertEqual(summary.total, Decimal("1244.56"))
+
+    def test_the_note_says_what_the_total_is_not(self) -> None:
+        summary = summarize([finding("only_in_a", detail={"amount": "5.00"})])
+        text = "\n".join(summary.lines())
+        self.assertIn("counted twice", text)
+        self.assertIn("not the money in dispute", text)
+        self.assertEqual(summary.as_json()["note"], summary.as_json()["note"])
+        self.assertIn("counted twice", summary.as_json()["note"])
+
+
+class TheSummaryCoversTheWholeRun(unittest.TestCase):
+    """The text block and the JSON object summarize the same findings.
+
+    A truncated text report, or one with the notes hidden, still summarizes
+    every finding in the run, and says how many it covered.
+    """
+
+    def test_a_hidden_note_is_still_in_the_block(self) -> None:
+        from tests.spool_fixtures import fixtures, run_fixture
+
+        item = fixtures()[0]
+        full = run_fixture(item, spooled=False, materiality=True)
+        self.assertIn("in the run", full["text"])
+        report = json.loads(full["json"])
+        self.assertEqual(report["materiality"]["findings"], len(report["differences"]) + len(report["notes"]))
+
+    def test_the_truncated_text_block_still_names_the_whole_run(self) -> None:
+        from tests.spool_fixtures import fixtures, run_fixture
+
+        item = fixtures()[0]
+        rendered = run_fixture(item, spooled=False, materiality=True)
+        report = json.loads(rendered["json"])
+        counted = report["materiality"]["findings"]
+        truncated = rendered["text_truncated"]
+        self.assertIn("over %d finding(s) in the run" % counted, truncated)
+
+
 class TheSummaryMatchesTheFindings(unittest.TestCase):
     """On every fixture, the totals are the sum of the findings they name."""
+
+    # Written out here rather than imported, so the test is an independent
+    # reading of the rule and not the module checked against itself.
+    MONEY = {
+        "amount_outside_tolerance": ("delta",),
+        "within_tolerance": ("delta",),
+        "only_in_a": ("amount",),
+        "only_in_b": ("amount",),
+        "balance_mismatch": ("delta",),
+        "balance_ok": ("delta",),
+        "account_missing_in_a": ("sum_b",),
+        "account_missing_in_b": ("sum_a",),
+    }
 
     def test_every_fixture_totals_to_its_own_findings(self) -> None:
         from tests.spool_fixtures import fixtures, run_fixture
@@ -141,15 +235,23 @@ class TheSummaryMatchesTheFindings(unittest.TestCase):
             expected = {}
             for entry in findings:
                 code = entry["code"]
-                bucket = expected.setdefault(code, {"count": 0, "total": Decimal(0), "not_summed": 0})
+                bucket = expected.setdefault(
+                    code, {"count": 0, "total": Decimal(0), "not_summed": 0}
+                )
                 bucket["count"] += 1
+                keys = self.MONEY.get(code)
+                if keys is None:
+                    continue
                 detail = entry.get("detail") or {}
-                if code in ("amount_outside_tolerance", "within_tolerance", "only_in_a", "only_in_b", "balance_mismatch", "balance_ok"):
-                    value = detail.get("delta", detail.get("amount"))
-                    if value in (None, ""):
-                        bucket["not_summed"] += 1
-                    else:
-                        bucket["total"] += abs(Decimal(str(value)))
+                value = None
+                for key in keys:
+                    if detail.get(key) not in (None, ""):
+                        value = detail[key]
+                        break
+                if value is None:
+                    bucket["not_summed"] += 1
+                else:
+                    bucket["total"] += abs(Decimal(str(value)))
             got = {entry["code"]: entry for entry in report["materiality"]["codes"]}
             self.assertEqual(sorted(got), sorted(expected), item.name)
             for code, bucket in expected.items():
@@ -157,6 +259,20 @@ class TheSummaryMatchesTheFindings(unittest.TestCase):
                 if got[code]["total"] is not None:
                     self.assertEqual(Decimal(got[code]["total"]), bucket["total"], code)
                 self.assertEqual(got[code]["not_summed"], bucket["not_summed"], code)
+            # The headline is the sum of the rows, recomputed here as integers
+            # scaled by the largest number of decimal places, so the comparison
+            # is exact and owes nothing to the decimal context.
+            places = max(
+                [-Decimal(entry["total"]).as_tuple().exponent for entry in report["materiality"]["codes"] if entry["total"] is not None] or [0]
+            )
+            scale = Decimal(10) ** places
+            oracle = sum(
+                int(Decimal(entry["total"]) * scale)
+                for entry in report["materiality"]["codes"]
+                if entry["total"] is not None
+            )
+            self.assertEqual(Decimal(report["materiality"]["total"]), Decimal(oracle) / scale, item.name)
+            self.assertEqual(report["materiality"]["findings"], len(findings), item.name)
             compared += 1
         self.assertGreater(compared, 20, "the comparison reached too few fixtures")
 
