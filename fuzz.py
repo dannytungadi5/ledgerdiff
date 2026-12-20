@@ -17,6 +17,7 @@ import argparse
 import contextlib
 import io
 import random
+import signal
 import sys
 import tempfile
 import time
@@ -29,6 +30,11 @@ from ledgerdiff.cli import main  # noqa: E402
 
 CORPUS = ROOT / "tests" / "corpus"
 ALLOWED_EXIT_CODES = (0, 1, 2, 3)
+CASE_TIMEOUT_SECONDS = 5
+
+
+class _CaseTimeout(Exception):
+    """Raised when one fuzz case runs longer than the per case budget."""
 NASTY_BYTES = b'"\',;\t|\x00\r\n\xff 0123456789-.'
 
 
@@ -67,7 +73,11 @@ def _mutate(data: bytes, rng: random.Random) -> bytes:
     return data[:position] + b'"' + data[position:]
 
 
-def run(cases: int = 200, seed: int = 11) -> dict:
+def _timeout_handler(signum, frame):  # noqa: ARG001 - signal signature
+    raise _CaseTimeout()
+
+
+def run(cases: int = 200, seed: int = 11, timeout: int = CASE_TIMEOUT_SECONDS) -> dict:
     """Run the fuzz cases and return the counts."""
 
     seeds = sorted(path for path in CORPUS.iterdir() if path.is_file())
@@ -76,8 +86,11 @@ def run(cases: int = 200, seed: int = 11) -> dict:
     payloads = [path.read_bytes() for path in seeds]
     rng = random.Random(seed)
     crashed = 0
+    timeouts = 0
     crashes = []
     codes = {}
+    use_alarm = hasattr(signal, "SIGALRM") and timeout > 0
+    previous_handler = signal.signal(signal.SIGALRM, _timeout_handler) if use_alarm else None
     started = time.perf_counter()
     with tempfile.TemporaryDirectory() as tmp:
         left = Path(tmp) / "left.csv"
@@ -94,22 +107,36 @@ def run(cases: int = 200, seed: int = 11) -> dict:
                 right.write_bytes(other)
             out = io.StringIO()
             err = io.StringIO()
+            if use_alarm:
+                signal.setitimer(signal.ITIMER_REAL, timeout)
             try:
-                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-                    code = main([str(left), str(right)])
-            except SystemExit as exit_error:  # argparse paths
-                code = exit_error.code if isinstance(exit_error.code, int) else 99
+                try:
+                    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                        code = main([str(left), str(right)])
+                except SystemExit as exit_error:  # argparse paths
+                    code = exit_error.code if isinstance(exit_error.code, int) else 99
+            except _CaseTimeout:
+                timeouts += 1
+                crashed += 1
+                crashes.append("case %d: exceeded the %d second budget" % (index, timeout))
+                continue
             except Exception as error:  # noqa: BLE001 - a crash is the finding
                 crashed += 1
                 crashes.append("case %d: %s: %s" % (index, type(error).__name__, error))
                 continue
+            finally:
+                if use_alarm:
+                    signal.setitimer(signal.ITIMER_REAL, 0)
             codes[code] = codes.get(code, 0) + 1
             if code not in ALLOWED_EXIT_CODES:
                 crashed += 1
                 crashes.append("case %d: exit code %s" % (index, code))
+    if use_alarm:
+        signal.signal(signal.SIGALRM, previous_handler)
     return {
         "cases": cases,
         "seed": seed,
+        "timeouts": timeouts,
         "corpus_files": len(seeds),
         "crashed": crashed,
         "crashes": crashes,
@@ -130,6 +157,7 @@ def main_cli() -> int:
     print("corpus files: %d" % report["corpus_files"])
     print("cases: %d" % report["cases"])
     print("crashes: %d" % report["crashed"])
+    print("timeouts: %d" % report["timeouts"])
     print("exit codes: %s" % ", ".join("%s x%d" % item for item in report["exit_codes"].items()))
     print("seconds: %.3f" % report["seconds"])
     for line in report["crashes"][:10]:

@@ -99,3 +99,38 @@ A flag that silently does nothing is worse than a missing flag. `--date-order` i
 
 - Code: `ledgerdiff/cli.py`, `ledgerdiff/matching.py`
 - Tests: `tests/test_safety.py`
+
+## 15. The compared column set is the union of both headers
+
+With `--compare-all`, a column that exists on only one side used to be skipped without a word, and the rows that shared a key were then compared on whatever the first file happened to have. Now the compared set is the union of both headers across every file on a side: a column present on both is compared, a column present on one side only is reported as `column_missing_in_a` or `column_missing_in_b`, and every column that is not compared is named in the report (`not compared:` in text, `summary.ignored_columns` in JSON). Nothing is dropped silently.
+
+- Code: `ledgerdiff/matching.py` (`_headers`, `_harmonise_columns`)
+- Tests: `tests/test_schema.py::ColumnUnion`
+
+## 16. A directory is read the way a file is read
+
+`--delimiter` and `--encoding` apply to every file in a directory, not only to single file mode, because a directory is only a group of files read with the same options. The report gives the row and repair totals for the whole directory and the same numbers per file, so the summary cannot describe the first account and stay quiet about the rest.
+
+- Code: `ledgerdiff/records.py` (`prepare_directory`), `ledgerdiff/report.py`
+- Tests: `tests/test_schema.py::DirectoryMetadata`
+
+## 17. A value that cannot be converted is an input error, not a difference
+
+A row whose amount or date cannot be read at all is exit 3, and that code wins over 1, because a reconciliation with an unconvertible row cannot be trusted until the row is fixed. The finding is still printed with its line number, so the row is named either way.
+
+- Code: `ledgerdiff/findings.py` (`has_unreadable_values`), `ledgerdiff/cli.py`
+- Tests: `tests/test_hostile.py::MalformedCsvTest`
+
+## 18. `--explain-key` reports a pairing, not a reconciliation
+
+The mode answers "how was this one key paired" and exits 0 when the key is in either file, 3 when it is not. It does not signal differences, because it is not a reconciliation and a caller that wants the verdict should not use it. The README says so next to the exit code table.
+
+- Code: `ledgerdiff/cli.py`
+- Tests: `tests/test_schema.py::ExplainExit`
+
+## 19. Input limits are explicit and raisable
+
+A file is capped at 64 MiB, 1,000,000 data rows and 1 MiB per field, and a directory file that is not a regular file is refused. Each limit is exit 3 with the limit named, and `--max-bytes` / `--max-rows` move the caps, so a large ledger fails with a reason instead of exhausting memory.
+
+- Code: `ledgerdiff/csvio.py` (`MAX_BYTES`, `MAX_ROWS`, `MAX_FIELD_BYTES`), `ledgerdiff/cli.py`
+- Tests: `tests/test_schema.py::InputLimits`

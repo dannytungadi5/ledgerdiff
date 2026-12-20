@@ -28,7 +28,7 @@ Run the tests with one command:
 python3 -m unittest discover -s tests -t .
 ```
 
-165 tests, about 7 seconds. That is the only test command; it needs nothing but Python.
+176 tests, about 7 seconds. That is the only test command; it needs nothing but Python.
 
 Self verification, also one command:
 
@@ -53,11 +53,11 @@ Last run **2026-12-20 (UTC)**, from a fresh clone in a new virtual environment w
 
 | What | Command | Result |
 | ---- | ------- | ------ |
-| Test suite | `python3 -m unittest discover -s tests -t .` | 165 discovered, 165 ran, 165 passed, 0 failed, 0 skipped, 6.516 s |
+| Test suite | `python3 -m unittest discover -s tests -t .` | 176 discovered, 176 ran, 176 passed, 0 failed, 0 skipped, 6.447 s |
 | Self verification | `python3 verify.py` | 4 of 4 checks passed |
 | Example run | `python3 -m ledgerdiff examples/ledger_a.csv examples/ledger_b.csv` | 4 differences, 1 note, exit code 1 |
-| Benchmark | `python3 benchmark.py` | 20000 rows against 19626 rows, 1197 differences, 1.801 s |
-| Fuzz run | `python3 fuzz.py --cases 300` | 300 cases from 7 corpus files, 0 crashes, 0.337 s |
+| Benchmark | `python3 benchmark.py` | 20000 rows against 19626 rows, 1197 differences, 1.834 s |
+| Fuzz run | `python3 fuzz.py --cases 300` | 300 cases from 7 corpus files, 0 crashes, 0 timeouts, 0.367 s |
 
 The benchmark is deterministic: `python3 benchmark.py` with the default seed 7 always builds the same pair of files, so the row and difference counts can be reproduced exactly. The seconds depend on the machine and will move between runs.
 
@@ -67,7 +67,7 @@ Each of these either has a flag or appears in the report as a repair.
 
 - **Currency conversion.** Amounts are compared as plain numbers. `--compare currency` compares a currency column as text.
 - **Fuzzy keys.** Keys are compared after trimming and collapsing whitespace. There is no other normalisation.
-- **Streaming.** Both files are read into memory. Files of hundreds of megabytes are out of scope.
+- **Input size.** Both files are read into memory. Each file is capped at 64 MiB, 1,000,000 data rows and 1 MiB per field by default; anything above exits 3 with the limit named, and `--max-bytes` / `--max-rows` move the caps.
 - **Non CSV input.** Delimited text only.
 - **Timezone names.** `UTC`, `GMT` and numeric offsets are understood. A named zone, meaning a region name instead of an offset, makes the date unparseable and the row is reported.
 - **Numeric dates with no evidence.** If every numeric date in a file has both parts at 12 or below, the file cannot say whether it is day first or month first. LedgerDiff assumes day first and flags every such cell with `ambiguous_date_order`. `--date-order mdy` changes the assumption.
@@ -115,7 +115,7 @@ The full list with the code and the test behind each one is in `DECISIONS.md`.
 
 ## Per account mode
 
-A ledger often holds several accounts, and the comparison can take that into account in two ways. With two single files, `--account-column account` matches rows only inside the same account value. With two directories, each file is one account and the account id is the file name without its extension, so `left/ACC-1.csv` is compared with `right/ACC-1.csv`. An account with no counterpart on the other side is reported once as `account_missing_in_b` or `account_missing_in_a`, with its row count and total, instead of being treated as zero rows; its rows are not listed one by one. A directory on one side and a file on the other is a usage error.
+A ledger often holds several accounts, and the comparison can take that into account in two ways. With two single files, `--account-column account` matches rows only inside the same account value. With two directories, each file is one account and the account id is the file name without its extension, so `left/ACC-1.csv` is compared with `right/ACC-1.csv`. An account with no counterpart on the other side is reported once as `account_missing_in_b` or `account_missing_in_a`, with its row count and total, instead of being treated as zero rows; its rows are not listed one by one. A directory on one side and a file on the other is a usage error. Every file in a directory is read with the same `--delimiter` and `--encoding`, and the report gives the row and repair totals for the whole directory plus the same numbers per file, so the summary cannot describe only the first account.
 
 A ledger often holds several accounts. `--account-column account` matches rows only inside the same account value, so the same key in two accounts cannot be paired across accounts. In this mode the tool also compares the total of each account on both sides: `balance_mismatch` is a difference, `balance_ok` is a note. The totals check is the second signal, and it catches what row level tolerance can absorb: three rows each 0.40 above the other side are each inside a 0.50 tolerance, while their account total is 1.20 out. `--no-balance-check` turns it off.
 
@@ -134,7 +134,9 @@ A ledger often holds several accounts. `--account-column account` matches rows o
 | 0 | the two files reconcile, no difference outside tolerance |
 | 1 | at least one difference was found |
 | 2 | the command line was wrong (bad option, missing `--rel-cap`) |
-| 3 | an input file could not be read as a ledger (missing, empty, no amount column) |
+| 3 | an input file could not be read as a ledger (missing, empty, no amount column, larger than the read limits, or a row whose amount or date cannot be converted at all) |
+
+Code 3 wins over code 1: a file with a row that cannot be converted is reported as an unreadable input even when other differences were found, because the reconciliation cannot be trusted until that row is fixed. `--explain-key` is the one mode that does not signal differences: it prints how one key was paired and exits 0 when the key exists in either file, 3 when it does not.
 
 ## Supported input
 
@@ -151,13 +153,15 @@ A ledger often holds several accounts. `--account-column account` matches rows o
 
 ## Reasons in the report
 
-Differences: `only_in_a`, `only_in_b`, `amount_outside_tolerance`, `date_mismatch`, `duplicate_count_mismatch`, `field_mismatch`, `missing_key`, `missing_account`, `balance_mismatch`, `account_missing_in_a`, `account_missing_in_b`, `unparseable_amount`, `unparseable_date`.
+Differences: `only_in_a`, `only_in_b`, `amount_outside_tolerance`, `date_mismatch`, `duplicate_count_mismatch`, `field_mismatch`, `missing_key`, `missing_account`, `balance_mismatch`, `account_missing_in_a`, `account_missing_in_b`, `unparseable_amount`, `unparseable_date`, `column_missing_in_a`, `column_missing_in_b`.
+
+Columns that are not compared are named in the report under `not compared:`, and in JSON under `summary.ignored_columns`, so a column never disappears from the result without saying so. With `--compare-all` the compared set is the union of both headers: a column that exists on only one side is a `column_missing_in_a` or `column_missing_in_b` difference rather than a silent skip.
 
 Notes, which explain something without changing the exit code: `within_tolerance`, `date_timezone_conflict`, `naive_assumed_utc`, `day_precision`, `duplicate_exact`, `duplicate_field_order`, `ambiguous_pairing`, `large_group_greedy`, `balance_ok`, `balance_skipped`.
 
 Reader repairs, shown per file: `bom`, `crlf`, `cr`, `blank_line`, `mixed_delimiters`, `row_delimiter_override`, `unterminated_quote`, `stray_quote`, `text_after_quote`, `embedded_newline`, `nul_byte`, `short_row`, `long_row`, `duplicate_header`, `empty_header`, `encoding_cp1252`, `encoding_replaced`.
 
-Amount repairs: `negative_parentheses`, `currency_marker`, `ambiguous_separator`, `trailing_separator`, `scientific_notation`.
+Amount repairs: `negative_parentheses`, `currency_marker`, `ambiguous_separator`, `trailing_separator`, `scientific_notation`, `empty_amount` (the cell was blank, so the row has no amount), `irregular_grouping` (digit groups that do not follow a thousands pattern, such as `1,23,456`).
 
 Date repairs: `two_digit_year`, `ambiguous_date_order`, `naive_timestamp`, `invalid_calendar_date`, `unparseable_date`, `empty_date`.
 
