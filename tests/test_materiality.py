@@ -37,7 +37,11 @@ class TheSummaryAddsUp(unittest.TestCase):
         self.assertEqual(summary.codes[0].total, Decimal("15.00"))
         self.assertEqual(summary.total, Decimal("15.00"))
 
-    def test_a_row_with_no_amount_is_counted_not_guessed(self) -> None:
+    def test_a_money_code_without_an_amount_is_counted_not_guessed(self) -> None:
+        # A guard, not a shape the command line produces: an unreadable amount
+        # is reported as `unparseable_amount`, which is not a money code, so
+        # this combination is built here to pin what the aggregation does if a
+        # future finding ever carries money without carrying an amount.
         summary = summarize(
             [
                 finding("only_in_a", detail={"line": "3"}),

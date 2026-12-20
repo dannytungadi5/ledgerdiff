@@ -13,9 +13,11 @@ The rule, stated exactly:
   tolerance or balance finding, or the amount of a row present on one side only;
 * for a money-bearing code the total is the sum of the absolute values of those
   amounts, so a surplus and a shortfall of the same size do not cancel;
-* a finding of a money-bearing code with no usable amount, which is a row whose
-  amount could not be read, is counted in ``not_summed`` and is never guessed
-  at;
+* a money-bearing finding that carries no amount is counted in ``not_summed``
+  and is never guessed at; in this build that count is always zero, because a
+  row whose amount cannot be read is reported under its own code,
+  ``unparseable_amount``, which is not a money code, so the field is a guard for
+  a future finding rather than a number a reader will see;
 * the sums are taken in a context wide enough for the tool's whole exact domain,
   so a total is exact rather than rounded.
 """
