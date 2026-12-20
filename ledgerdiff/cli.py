@@ -582,6 +582,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             will_partition,
             budget.available_bytes(),
             allow=args.ignore_memory_guard,
+            total_cells=budget.count_cells((args.left, args.right), args.max_bytes),
         )
         if refusal is not None:
             raise InputError(refusal)
