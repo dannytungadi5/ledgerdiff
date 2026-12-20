@@ -199,3 +199,82 @@ class TheOtherPathsMatchTheirSpooledTwin(unittest.TestCase):
             self.assertEqual(held, memory, "%s moved when read as a directory" % item.name)
             compared += 1
         self.assertGreater(compared, 20, "the comparison reached too few pairs")
+
+
+class TheExplanationReadsTheSameDecisionsEitherWay(unittest.TestCase):
+    """Explain is one of the three views, so it is compared like the others."""
+
+    def test_explain_matches_between_a_spooled_run_and_an_in_memory_one(self) -> None:
+        import tempfile
+
+        from ledgerdiff.matching import MatchConfig, explain_decision, match
+        from ledgerdiff.spool import Spool
+        from tests.spool_fixtures import fixtures, match_config
+
+        compared = 0
+        for item in fixtures()[:60]:
+            config = match_config(item.config)
+            with tempfile.TemporaryDirectory() as tmp:
+                from pathlib import Path
+
+                paths = []
+                for name, text in (("a.csv", item.left), ("b.csv", item.right)):
+                    path = Path(tmp) / name
+                    path.write_text(text, encoding="utf-8")
+                    paths.append(str(path))
+                from ledgerdiff.csvio import read_table
+                from ledgerdiff.records import prepare_table
+
+                left = prepare_table(read_table(paths[0]), "a", config)
+                right = prepare_table(read_table(paths[1]), "b", config)
+                memory_result = match(left, right, config)
+                with Spool() as spool:
+                    spooled_result = match(left, right, config, spool=spool)
+                    keys = [decision.key_text for decision in spooled_result.decisions][:3]
+                    held = [explain_decision(spooled_result, key, config) for key in keys]
+                expected = [explain_decision(memory_result, key, config) for key in keys]
+            self.assertEqual(held, expected, "%s explained differently through the spool" % item.name)
+            compared += 1
+        self.assertGreater(compared, 40, "the comparison reached too few pairs")
+
+
+class AFileAndItsLineInADirectoryRun(unittest.TestCase):
+    """The file a row came from survives the spool in a multi-file directory."""
+
+    def test_three_files_keep_their_own_names_through_the_spool(self) -> None:
+        import tempfile
+        from pathlib import Path
+
+        from ledgerdiff.matching import MatchConfig, match, prepare_directory
+        from ledgerdiff.report import render_json, render_text
+        from ledgerdiff.spool import Spool
+
+        config = MatchConfig()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for side, rows in (
+                ("left", {"alpha.csv": [("A1", "1")], "bravo.csv": [("B1", "5")], "charlie.csv": [("C1", "7"), ("C3", "9")]}),
+                ("right", {"alpha.csv": [("A1", "1")], "bravo.csv": [("B1", "5.5")], "charlie.csv": [("C1", "7"), ("C2", "8")]}),
+            ):
+                directory = root / side
+                directory.mkdir()
+                for name, data in rows.items():
+                    (directory / name).write_text(
+                        "id,amount,date\n" + "".join("%s,%s,2026-01-01\n" % pair for pair in data),
+                        encoding="utf-8",
+                    )
+            left = prepare_directory(str(root / "left"), "a", config)
+            right = prepare_directory(str(root / "right"), "b", config)
+            memory = (
+                render_text(match(left, right, config), config, left, right),
+                render_json(match(left, right, config), config, left, right),
+            )
+            with Spool() as spool:
+                result = match(left, right, config, spool=spool)
+                held = (
+                    render_text(result, config, left, right),
+                    render_json(result, config, left, right),
+                )
+        self.assertEqual(held, memory, "the directory report moved through the spool")
+        self.assertIn("bravo.csv", held[0])
+        self.assertIn("charlie.csv", held[0])

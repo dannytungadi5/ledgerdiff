@@ -597,6 +597,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         try:
             spool = Spool()
         except OSError:
+            # The run was admitted against the spooled estimate and will now hold
+            # what the spool would have carried. That is the one path where the
+            # estimate is low, it is named in the README, and it is reachable
+            # only on a machine with no writable temporary directory.
             spool = None
         if left_is_dir:
             left = prepare_directory(

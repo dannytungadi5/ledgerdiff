@@ -90,14 +90,16 @@ PARTITIONED_BYTES_PER_ROW = 515
 PARTITIONED_PER_BYTE = 0.2
 WHOLE_FILE_BYTES_PER_ROW = 2200
 WHOLE_FILE_PER_BYTE = 1.2
-# The two terms above were fitted on four column rows, and a wide ledger costs
-# memory per cell that neither of them sees: a 20,000 by 50 pair is 4.5 MB and
-# 289.2 MiB of peak, a 100 by 50,000 pair is 20.7 MB and 1,031.2 MiB. After the
-# row and byte terms, the whole-file residual on the four wide shapes is 64, 82,
-# 80 and 96 bytes a cell, so the whole-file term is 120. The partitioned path
-# holds less: on 5,000 rows of 500 columns over 40 accounts its residual is 60
-# bytes a cell, so its term is 75. Both carry a margin of about 1.25, and both
-# are measured runs, named in the table below.
+# A wide ledger costs memory per cell that neither of the two terms above sees:
+# a 20,000 by 50 pair is 4.6 MB and peaks at 275.9 MiB on this build, and a 100
+# by 50,000 pair is 20.7 MB and peaks at 1,031.3 MiB. The cell term is the
+# third term of the same fit as the other two, not a margin bolted on: the least
+# squares fit over the fifteen shapes in the table below leaves 87 bytes a cell
+# whole-file, and nothing measurable a cell on the partitioned path, where only
+# one account's part is in memory at a time. Multiplied by the same 1.2 as the
+# other terms that is 105 whole-file and 0 partitioned. The 120 and 75 this
+# comment used to carry belong to the fit made before findings and decisions
+# moved to disk, and are quoted here only as that history.
 WHOLE_FILE_CELL_BYTES = 105
 PARTITIONED_CELL_BYTES = 0
 FLOOR_BYTES = 32 * 1024 * 1024
