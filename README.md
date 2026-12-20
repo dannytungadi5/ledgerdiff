@@ -1,0 +1,238 @@
+# LedgerDiff
+
+**Lane: Precision, Code Olympics Winter Championship 2026.**
+
+LedgerDiff compares two transaction ledgers, such as two exports of the same account, and gives one plain reason per row that does not reconcile: the amount that moved outside the tolerance, the row present on one side only, the duplicate, the timestamp that is the same instant in another timezone. It reads delimited text only, so a spreadsheet, JSON or XML export has to be converted to CSV first.
+
+## What it cannot do
+
+- Convert currency. Amounts are compared as numbers; a currency column is compared as text only if you ask for it with `--compare`.
+- Read anything but delimited text. No XLSX, JSON or XML.
+- Match fuzzy keys. `TX-1001` and `TX1001` are different keys.
+- Resolve ambiguity on its own. It reports it and shows the alternative.
+- Handle files larger than memory. Both files are read in full.
+
+## Quickstart, two minutes, no account, no key, no cost
+
+```
+git clone https://github.com/dannytungadi5/ledgerdiff
+cd ledgerdiff
+python3 -m ledgerdiff examples/ledger_a.csv examples/ledger_b.csv
+```
+
+Python 3.8 or newer, standard library only. There is nothing to install: no packages, no account, no key, no network access, no cost.
+
+Run the tests with one command:
+
+```
+python3 -m unittest discover -s tests -t .
+```
+
+133 tests, about 3 seconds. That is the only test command; it needs nothing but Python.
+
+Self verification, also one command:
+
+```
+python3 verify.py
+```
+
+It runs the suite, reconciles the example ledgers, throws a hostile input at the CLI, checks that the numbers in this README match the run, and prints a pass or fail count with the date.
+
+## Judging criteria
+
+| Criterion | What this repository claims | File that proves it | Command that checks it |
+| --------- | --------------------------- | ------------------- | ---------------------- |
+| Functionality (30) | Two ledgers are reconciled on a configurable key, and every mismatch carries a reason code in text or JSON output | `ledgerdiff/matching.py`, `ledgerdiff/report.py` | `python3 -m unittest tests.test_matching tests.test_cli` |
+| Discipline Mastery (30) | Every edge case named in this README has a named test, three hostile input attacks are covered, and the cases that are not handled are listed | `tests/test_csv_reader.py`, `tests/test_numbers.py`, `tests/test_dates.py`, `tests/test_hostile.py` | `python3 -m unittest discover -s tests -t .` |
+| Code Quality (20) | Standard library only, one module per concern, no mutable global state, deterministic output, documented exit codes | `ledgerdiff/`, `verify.py` | `python3 verify.py` |
+| Innovation (20) | The report states why a row does not reconcile: which field moved, by how much, and whether a timezone shift or a duplicate pairing explains it | `ledgerdiff/matching.py`, `examples/ledger_a.csv`, `examples/ledger_b.csv` | `python3 -m ledgerdiff examples/ledger_a.csv examples/ledger_b.csv` |
+
+## Verification and benchmark results
+
+Last run **2026-12-20 (UTC)**, from a fresh clone in a new virtual environment with no packages installed. The full transcript is in `RESULTS.md`.
+
+| What | Command | Result |
+| ---- | ------- | ------ |
+| Test suite | `python3 -m unittest discover -s tests -t .` | 133 discovered, 133 ran, 133 passed, 0 failed, 0 skipped, 3.3 s |
+| Self verification | `python3 verify.py` | 4 of 4 checks passed |
+| Example run | `python3 -m ledgerdiff examples/ledger_a.csv examples/ledger_b.csv` | 4 differences, 1 note, exit code 1 |
+| Benchmark | `python3 benchmark.py` | 20000 rows against 19626 rows, 1197 differences, 1.842 s |
+
+The benchmark is deterministic: `python3 benchmark.py` with the default seed 7 always builds the same pair of files, so the row and difference counts can be reproduced exactly. Only the seconds will move with the machine.
+
+## Known limits
+
+Each of these either has a flag or appears in the report as a repair.
+
+- **Currency conversion.** Amounts are compared as plain numbers. `--compare currency` compares a currency column as text.
+- **Fuzzy keys.** Keys are compared after trimming and collapsing whitespace. There is no other normalisation.
+- **Streaming.** Both files are read into memory. Files of hundreds of megabytes are out of scope.
+- **Non CSV input.** Delimited text only.
+- **Timezone names.** `UTC`, `GMT` and numeric offsets are understood. A named zone such as `Asia/Jakarta` makes the date unparseable and the row is reported.
+- **Numeric dates with no evidence.** If every numeric date in a file has both parts at 12 or below, the file cannot say whether it is day first or month first. LedgerDiff assumes day first and flags every such cell with `ambiguous_date_order`. `--date-order mdy` changes the assumption.
+- **Ambiguous thousands separators.** A value like `1.234` is a decimal point in one convention and a thousands separator in another. The file convention decides; when the file gives no evidence the value is read as a decimal point and flagged `ambiguous_separator`. `--decimal-separator` and `--thousands-separator` force a convention.
+- **Large duplicate groups.** More than 7 rows for the same key on either side switches to greedy pairing and is flagged `large_group_greedy`.
+- **Ambiguity is reported, not resolved.** When two pairings explain a key equally well, `ambiguous_pairing` shows the alternative and the tool does not choose further.
+
+## How it is laid out
+
+```
+ledgerdiff/   the tool: csvio, numbers, dates, matching, report, cli
+tests/        one test file per concern, plus hostile inputs and CLI checks
+examples/     the two ledgers used in the output below
+verify.py     one command that runs the suite and the example checks
+benchmark.py  one command that builds a pair of ledgers and times a run
+```
+
+Inside `ledgerdiff/`, one module per concern: `csvio.py` reads bytes into rows and records every repair, `numbers.py` parses amounts into exact decimals, `dates.py` parses and compares dates, `matching.py` normalises records and pairs them, `report.py` renders text or JSON, `cli.py` parses the command line and sets the exit code.
+
+## Matching rules
+
+1. Rows are matched on the key: `--key id` by default, `--key id,currency` for a composite key.
+2. Columns are matched by name, so two files may order their columns differently.
+3. Rows that share a key are paired by cost, never by their position in the file: an exact match on amount and date first, then an amount match, then a date match, then the smallest relative difference. Identical rows pair before anything else, so duplicates cannot shift the pairing of the rows around them.
+4. When two pairings explain a key equally well, the report says `ambiguous_pairing` and shows the alternative.
+5. A key group with more than 7 rows on either side uses greedy pairing and is flagged `large_group_greedy`.
+
+## Tolerance
+
+- `--tolerance 0.50` is an absolute tolerance. The default is 0, which means exact.
+- The boundary is inclusive: a difference exactly equal to the tolerance is inside. `--tolerance-exclusive` flips that.
+- `--rel-tolerance 0.5` is a percentage and must be paired with `--rel-cap 5`, the largest amount a percentage may forgive. A percentage alone cannot forgive an unbounded difference on a large amount.
+- Comparison uses exact decimals. Nothing is converted to float and nothing is rounded before comparing, so `0.004` against `0.006` is a difference of `0.002`.
+
+## Exit codes
+
+| Code | Meaning |
+| ---- | ------- |
+| 0 | the two files reconcile, no difference outside tolerance |
+| 1 | at least one difference was found |
+| 2 | the command line was wrong (bad option, missing `--rel-cap`) |
+| 3 | an input file could not be read as a ledger (missing, empty, no amount column) |
+
+## Supported input
+
+| Area | Handled |
+| ---- | ------- |
+| Encoding | UTF-8 with or without a byte order mark; falls back to cp1252 and says so |
+| Line endings | LF, CRLF and bare CR |
+| Delimiters | comma, semicolon, tab and pipe, detected per file; a single row written with a different delimiter is re-split and flagged |
+| Quoting | doubled quotes, text after a closing quote, stray quotes inside an unquoted field, an unterminated quote at end of file (kept as data, flagged) |
+| Rows | blank lines skipped, short rows padded, long rows truncated, NUL bytes removed |
+| Header | trimmed, unnamed columns named, duplicate names suffixed (`amount_2`) |
+| Amounts | thousands separators `.` `,` space and apostrophe, decimal comma or decimal point, parentheses for negatives, trailing minus, currency symbols and codes, exponent notation, arbitrary precision |
+| Dates | ISO date, ISO timestamp with `Z`/`UTC`/`GMT`/numeric offset, day first and month first numeric dates with file level inference, `15 Jan 2026`, `Jan 15, 2026`, `20260115`, two digit years |
+
+## Reasons in the report
+
+Differences: `only_in_a`, `only_in_b`, `amount_outside_tolerance`, `date_mismatch`, `duplicate_count_mismatch`, `field_mismatch`, `missing_amount`, `missing_key`, `unparseable_amount`, `unparseable_date`.
+
+Notes, which explain something without changing the exit code: `within_tolerance`, `date_timezone_conflict`, `naive_assumed_utc`, `day_precision`, `duplicate_exact`, `duplicate_field_order`, `ambiguous_pairing`, `large_group_greedy`.
+
+Reader repairs, shown per file: `bom`, `crlf`, `cr`, `blank_line`, `mixed_delimiters`, `row_delimiter_override`, `unterminated_quote`, `stray_quote`, `text_after_quote`, `embedded_newline`, `nul_byte`, `short_row`, `long_row`, `duplicate_header`, `empty_header`, `encoding_cp1252`, `encoding_replaced`.
+
+Amount repairs: `negative_parentheses`, `currency_marker`, `ambiguous_separator`, `trailing_separator`, `scientific_notation`.
+
+Date repairs: `two_digit_year`, `ambiguous_date_order`, `naive_timestamp`, `invalid_calendar_date`, `unparseable_date`, `empty_date`.
+
+## Edge cases, by name
+
+Every row in this table is a named test, and the test name is the name of the case. One case can be run on its own:
+
+```
+python3 -m unittest tests.test_csv_reader.CsvReaderTest.test_mixed_delimiter_row_is_resplit
+```
+
+| Edge case | What LedgerDiff does | Test |
+| --------- | -------------------- | ---- |
+| BOM | stripped before the header is read | `test_utf8_bom_header_is_clean` |
+| BOM, CRLF and semicolons together | all three handled at once | `test_bom_crlf_semicolon_together` |
+| Mixed delimiters | file delimiter detected, the odd row re-split and flagged | `test_mixed_delimiter_row_is_resplit` |
+| Broken quoting, unterminated | the rest of the file is kept as data, flagged | `test_unterminated_quote_is_kept_as_data` |
+| Broken quoting, stray quote | the quote is kept inside the value, flagged | `test_stray_quote_inside_unquoted_field` |
+| Broken quoting, text after a close | the text is kept, flagged | `test_text_after_closing_quote_is_kept` |
+| Blank lines | skipped and counted | `test_blank_lines_skipped` |
+| Exact duplicates | paired one to one and reported | `test_duplicate_exact_on_both_sides_is_a_note` |
+| Duplicates that differ in count | reported as `duplicate_count_mismatch` | `test_duplicate_count_mismatch_is_a_difference` |
+| Duplicates with fields in a different order | detected from the value signature | `test_duplicate_with_shifted_columns_is_detected` |
+| Negative amount in parentheses | read as negative | `test_negative_parentheses` |
+| Decimal comma against decimal point | both read, convention detected per file | `test_comma_decimal_with_dot_thousands`, `test_dot_thousands_with_comma_decimal` |
+| Tolerance exactly at the boundary | inside by default, outside with `--tolerance-exclusive` | `test_difference_exactly_at_the_boundary_is_inside_by_default`, `test_difference_exactly_at_the_boundary_is_outside_when_exclusive` |
+| Dates that clash because of a timezone | matched, reported as `date_timezone_conflict` | `test_same_instant_different_offset_is_a_timezone_conflict`, `test_timezone_conflict_is_a_note_not_a_difference` |
+| Empty file | exit 3 with a clear message | `test_empty_file_is_an_input_error` |
+| Missing column in a row | padded, flagged `short_row` | `test_short_row_is_padded` |
+| Missing amount column in the header | exit 3, the message lists the columns present | `test_missing_amount_column_raises_input_error` |
+| Very large amounts | exact decimal, no float | `test_very_large_amount_is_exact` |
+| Extra whitespace | trimmed in keys and values, allowed inside numbers | `test_key_whitespace_is_normalised`, `test_space_grouping` |
+| CRLF | handled and reported | `test_crlf_line_endings` |
+| Bare CR line endings | handled and reported | `test_bare_cr_line_endings` |
+| NUL bytes | removed and reported | `test_nul_byte_is_removed` |
+| cp1252 file | decoded and reported | `test_cp1252_file_is_decoded` |
+| Line break inside a quoted field | kept inside the value | `test_embedded_newline_inside_quotes` |
+| Duplicate header name | renamed `amount_2` | `test_duplicate_header_is_renamed` |
+| Two digit year | read as 20xx, flagged | `test_two_digit_year` |
+| Ambiguous numeric date | day first assumed, flagged per cell | `test_ambiguous_numeric_date_is_flagged` |
+| Single separator with three digits (`1.234`) | read from the file convention, flagged when the file has no evidence | `test_ambiguous_single_separator_is_flagged`, `test_ambiguous_separator_resolved_by_file_format` |
+| Sign in the middle of a number | rejected as unparseable, the row is reported | `test_sign_in_the_middle_is_rejected` |
+| Currency symbols and codes | removed and flagged | `test_currency_prefix_and_suffix` |
+
+## Three ways to try to break it
+
+There is a test class per attack. The tool is expected to explain the case or refuse the input; it is never expected to crash.
+
+1. **Malformed CSV that crashes a parser.** `tests/test_hostile.py::MalformedCsvTest` runs unbalanced quotes, a quote at end of file, files made only of quotes, NUL bytes, binary garbage, invalid UTF-8, a 100000 character field, a header made only of delimiters, a row with 5000 columns, embedded newlines, empty files and header only files. Each must end with exit 0, 1 or 3 and a message, never a traceback.
+2. **Duplicates paired with the wrong partner.** `tests/test_hostile.py::MispairingAttackTest` swaps two rows that share a key between the files. A positional pairing would report two amount differences; LedgerDiff pairs on amount first, so it reports two date differences and no amount difference, and a three row duplicate group still pairs exactly.
+3. **A tolerance that hides a real difference.** `tests/test_hostile.py::ToleranceAttackTest` checks that a percentage tolerance is capped (`0.01%` of a billion cannot forgive 400), that nothing is rounded before comparing (`0.004` against `0.006` is a difference), and that a large amount is not excused by a small tolerance.
+
+## Real output
+
+`python3 -m ledgerdiff examples/ledger_a.csv examples/ledger_b.csv` on the two files in `examples/`:
+
+```
+ledgerdiff 0.1.0
+comparing examples/ledger_a.csv with examples/ledger_b.csv
+key: id, amount: amount, date: date
+tolerance: absolute 0, boundary included
+date comparison: day granularity
+
+Files
+  a: examples/ledger_a.csv
+    rows: 7
+    delimiter: ',', encoding: utf-8
+    numbers: decimal '.', thousands ','
+    dates: dmy order (no decisive evidence, day first assumed)
+    repairs: none
+  b: examples/ledger_b.csv
+    rows: 6
+    delimiter: ';', encoding: utf-8
+    numbers: decimal ',', thousands None
+    dates: dmy order (no decisive evidence, day first assumed)
+    repairs: none
+
+Differences: 4
+   1. amount_outside_tolerance   key=TX-1002  (a line 3 b line 3)
+      amounts differ by 0.05, outside the 0 tolerance
+      amount_a=340.50 amount_b=340.55 delta=0.05 tolerance=0
+   2. only_in_a                  key=TX-1003  (a line 4)
+      present only in examples/ledger_a.csv
+      amount=90.00 date=2026-01-04
+   3. duplicate_count_mismatch   key=TX-1006
+      identical rows appear 2 time(s) in examples/ledger_a.csv but 1 time(s) in examples/ledger_b.csv
+      count_a=2 count_b=1
+   4. only_in_b                  key=TX-1004  (b line 4)
+      present only in examples/ledger_b.csv
+      amount=90.00 date=2026-01-04
+
+Notes: 1
+   1. day_precision              key=TX-1007  (a line 8 b line 7)
+      one side is a date and the other a timestamp; compared on the UTC day
+      date_a=2026-01-07 date_b=2026-01-07T09:00:00+07:00
+
+Summary: 5 row(s) matched, 4 difference(s), 1 note(s), exit code 1
+```
+
+`--format json` returns the same findings as structured data, including the reader repairs per file and the exit code the run would produce.
+
+## License
+
+MIT, see `LICENSE`.
