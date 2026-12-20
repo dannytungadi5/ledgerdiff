@@ -56,7 +56,7 @@ Last run **2026-12-20 (UTC)**, from a fresh clone in a new virtual environment w
 | Test suite | `python3 -m unittest discover -s tests -t .` | 140 discovered, 140 ran, 140 passed, 0 failed, 0 skipped, 3.4 s |
 | Self verification | `python3 verify.py` | 4 of 4 checks passed |
 | Example run | `python3 -m ledgerdiff examples/ledger_a.csv examples/ledger_b.csv` | 4 differences, 1 note, exit code 1 |
-| Benchmark | `python3 benchmark.py` | 20000 rows against 19626 rows, 1197 differences, 1.742 s |
+| Benchmark | `python3 benchmark.py` | 20000 rows against 19626 rows, 1197 differences, 1.778 s |
 
 The benchmark is deterministic: `python3 benchmark.py` with the default seed 7 always builds the same pair of files, so the row and difference counts can be reproduced exactly. The seconds depend on the machine and will move between runs.
 
