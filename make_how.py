@@ -140,17 +140,17 @@ CASES = [
     },
     {
         "code": "large_group_greedy",
-        "why": "More than seven rows for one key remain after identical rows pair, so pairing goes greedy.",
+        "why": "Twelve rows share a key on one side and three on the other, and no amount is equal, so more than seven rows are left after the best pairing and the rest are paired greedily.",
         "left": HEADER
-        + "".join("K1,AC-1,%d.00,2026-01-01\n" % (index + 1) for index in range(9)),
+        + "".join("K1,AC-1,%d.00,2026-01-01\n" % (index + 1) for index in range(12)),
         "right": HEADER
-        + "".join("K1,AC-1,%d.00,2026-01-01\n" % (index + 2) for index in range(9)),
+        + "".join("K1,AC-1,%d.00,2026-01-01\n" % (index + 101) for index in range(3)),
         "args": [],
     },
     {
         "code": "possible_double_post",
-        "why": "A row on one side looks like a second posting of a row on the other.",
-        "left": HEADER + "K1,AC-1,10.00,2026-01-01\nK2,AC-1,10.00,2026-01-03\n",
+        "why": "Two rows on the left carry the same account, amount and day under different keys, and the right has only one of them, so the extra one looks like a second posting.",
+        "left": HEADER + "K1,AC-1,10.00,2026-01-01\nK2,AC-1,10.00,2026-01-01\n",
         "right": HEADER + "K1,AC-1,10.00,2026-01-01\n",
         "args": ["--double-post-hint"],
     },
@@ -163,10 +163,10 @@ CASES = [
     },
     {
         "code": "date_timezone_conflict",
-        "why": "The two sides state the same instant in different zones.",
-        "left": HEADER + "K1,AC-1,10.00,2026-01-01T09:00:00+07:00\n",
-        "right": HEADER + "K1,AC-1,10.00,2026-01-01T02:00:00Z\n",
-        "args": ["--date-granularity", "instant"],
+        "why": "The two timestamps fall on the same UTC day but on different local days, so the day comparison holds while the two ledgers disagree about the date.",
+        "left": HEADER + "K1,AC-1,10.00,2026-01-01T23:30:00Z\n",
+        "right": HEADER + "K1,AC-1,10.00,2026-01-02T06:30:00+07:00\n",
+        "args": [],
     },
 ]
 
@@ -185,8 +185,21 @@ def _run(args, left_text, right_text, root):
     return completed
 
 
+def _reason_codes(output):
+    """Every reason code the run actually printed as a reason or a note."""
+
+    return re.findall(r"^\s*\d+\.\s+([a-z_]+)\s", output, re.M)
+
+
 def _block(output, code):
-    """The lines that carry this reason, plus the counts and the summary."""
+    """The lines that carry this reason, plus the counts and the summary.
+
+    The page prints this as a quotation, not as the whole output: the run also
+    prints its settings, the two file descriptions and the decision list, and
+    quoting those twenty times over would bury the one line that matters. What
+    is quoted is exactly the lines of that run that name this reason, plus its
+    counts and its summary line, taken from the run rather than written here.
+    """
 
     lines = []
     for line in output.splitlines():
@@ -205,8 +218,10 @@ def _block(output, code):
 def build():
     parts = [
         "# How LedgerDiff decides, one example per reason\n",
-        "Every block below is the literal output of the command above it, run on the fixture",
-        "shown. `tests/test_how.py` re-runs every case and fails when a block stops matching,",
+        "Every block below quotes a run of the command above it, on the fixture shown: the lines",
+        "of that run that carry the reason, plus its counts and its summary line. It is a quote of",
+        "that output, not the whole of it, and the run is checked to have printed the reason it",
+        "demonstrates. `tests/test_how.py` re-runs every case and fails when a block stops matching,",
         "so this page cannot drift from the tool.\n",
         "The fixtures are two small ledgers. The column names are the defaults: `id` for the key,",
         "`amount`, `date`, and `account` where the run uses one.\n",
@@ -215,7 +230,17 @@ def build():
         root = Path(tmp)
         for case in CASES:
             completed = _run(case["args"], case["left"], case["right"], root)
-            block = _block(completed.stdout + completed.stderr, case["code"])
+            output = completed.stdout + completed.stderr
+            printed = _reason_codes(output)
+            if case["code"] not in printed:
+                # The fixture has to trigger the reason it demonstrates. A
+                # block that merely mentions the code somewhere would let this
+                # page describe behaviour the run never showed.
+                raise SystemExit(
+                    "fixture for %r did not print it; the run printed %s"
+                    % (case["code"], ", ".join(printed) or "nothing")
+                )
+            block = _block(output, case["code"])
             if not block:
                 raise SystemExit("no output carries %r" % case["code"])
             flags = " ".join(case["args"])

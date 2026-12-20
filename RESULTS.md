@@ -40,10 +40,10 @@ moved.
 
 <!-- evidence:run:end -->
 
-The same four commands run in CI on every push, on Python 3.10, 3.11 and 3.12:
+The four steps in CI on every push are the exact arithmetic oracle, the full suite, `verify.py` and the fuzz run, on Python 3.10, 3.11 and 3.12:
 <https://github.com/dannytungadi5/ledgerdiff/actions/workflows/verify.yml>. The
 numbers below are one local run, with the window and the tree it was taken from;
-the CI runs are the check that they still hold on the three versions.
+the CI runs are the check that they still hold on the three versions. The benchmark is not one of those steps: it does not run in CI, so its two lines above are this local run only and no job re-measures them.
 
 ## Test suite
 
