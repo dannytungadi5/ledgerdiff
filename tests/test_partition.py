@@ -63,6 +63,31 @@ def _whole_file(left: Path, right: Path, config: MatchConfig):
     return match(left_side, right_side, config), left_side, right_side
 
 
+_PEAK_WRAPPER = """import resource
+import subprocess
+import sys
+
+completed = subprocess.run(sys.argv[1:])
+peak = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
+sys.stderr.write("PEAK_MIB %.1f\\n" % (peak / 1024.0))
+sys.exit(completed.returncode)
+"""
+
+
+def _peak_of(stderr: str) -> float:
+    """The peak of the run itself, measured in a process of its own.
+
+    ``RUSAGE_CHILDREN`` in the test process is a running maximum over every
+    child it has ever waited for, so a heavier earlier test would otherwise
+    raise the number this one reads.
+    """
+
+    for line in stderr.splitlines():
+        if line.startswith("PEAK_MIB "):
+            return float(line.split()[1])
+    raise AssertionError("the run did not report its peak: %r" % stderr[-300:])
+
+
 def _without_ordinals(text: str):
     """Report lines without the number the renderer puts in front of each."""
 
@@ -181,7 +206,7 @@ class SameVerdict(unittest.TestCase):
             with self.assertRaises(PartitionNotPossible):
                 match_by_account(str(left), str(right), config)
 
-    def test_the_cli_falls_back_instead_of_reporting_nothing(self):
+    def test_the_cli_answers_a_header_only_side(self):
         with tempfile.TemporaryDirectory() as tmp:
             left, right = _write_pair(Path(tmp), right_text="id,account,amount,date,note\n")
             completed = subprocess.run(
@@ -198,8 +223,9 @@ class SameVerdict(unittest.TestCase):
                 capture_output=True,
                 text=True,
             )
-            self.assertEqual(completed.returncode, 3)
-            self.assertIn("no data rows", completed.stderr)
+            self.assertEqual(completed.returncode, 1)
+            self.assertIn("only_in_a", completed.stdout)
+            self.assertIn("account_missing_in_b", completed.stdout)
 
 
 class CostOfManyAccounts(unittest.TestCase):
@@ -239,10 +265,12 @@ class CostOfManyAccounts(unittest.TestCase):
         return left, right
 
     def _run(self, left: Path, right: Path):
-        before = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
         started = time.time()
         completed = subprocess.run(
             [
+                sys.executable,
+                "-c",
+                _PEAK_WRAPPER,
                 sys.executable,
                 "-m",
                 "ledgerdiff",
@@ -256,10 +284,7 @@ class CostOfManyAccounts(unittest.TestCase):
             text=True,
         )
         seconds = time.time() - started
-        peak = max(
-            resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss, before
-        ) / 1024.0
-        return completed, seconds, peak
+        return completed, seconds, _peak_of(completed.stderr)
 
     def test_forty_accounts_stay_close_to_one(self):
         with tempfile.TemporaryDirectory() as tmp:

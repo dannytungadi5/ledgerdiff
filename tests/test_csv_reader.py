@@ -144,10 +144,11 @@ class CsvReaderTest(TempDirTestCase):
         with self.assertRaises(InputError):
             read_table(path)
 
-    def test_header_without_rows_is_an_input_error(self) -> None:
+    def test_header_without_rows_is_a_table_with_no_rows(self) -> None:
         path = write_file(self.path(), "id,amount,date\n")
-        with self.assertRaises(InputError):
-            read_table(path)
+        table = read_table(path)
+        self.assertEqual(table.header, ["id", "amount", "date"])
+        self.assertEqual(table.rows, [])
 
     def test_missing_file_is_an_input_error(self) -> None:
         with self.assertRaises(InputError):

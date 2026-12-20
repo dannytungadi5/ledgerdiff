@@ -23,6 +23,9 @@ class AccountTest(TempDirTestCase):
     def codes(self, result) -> list:
         return [finding.code for finding in result.findings]
 
+    def note_codes(self, result) -> list:
+        return [finding.code for finding in result.notes]
+
     def test_rows_are_matched_only_inside_the_same_account(self) -> None:
         left = (
             "account,id,amount,date\n"
@@ -88,11 +91,20 @@ class AccountTest(TempDirTestCase):
         self.assertEqual(result.differences, [])
         self.assertIn("balance_ok", self.codes(result))
 
-    def test_missing_account_value_is_reported(self) -> None:
+    def test_an_empty_account_value_is_a_note_not_a_difference(self) -> None:
         left = "account,id,amount,date\n,K1,10,2026-01-01\n"
         right = "account,id,amount,date\nACC-1,K1,10,2026-01-01\n"
         result = self.run_pair(left, right)
-        self.assertIn("missing_account", self.codes(result))
+        self.assertIn("empty_account", self.note_codes(result))
+        self.assertNotIn(
+            "empty_account", [finding.code for finding in result.differences]
+        )
+
+    def test_the_same_row_with_no_account_on_both_sides_reconciles(self) -> None:
+        text = "account,id,amount,date\n,K1,10,2026-01-01\nACC-1,K2,20,2026-01-02\n"
+        result = self.run_pair(text, text)
+        self.assertEqual(result.differences, [])
+        self.assertIn("empty_account", self.note_codes(result))
 
     def test_without_an_account_column_there_is_no_totals_check(self) -> None:
         text = "id,amount,date\nK1,10,2026-01-01\n"

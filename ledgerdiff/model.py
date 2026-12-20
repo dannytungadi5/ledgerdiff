@@ -142,3 +142,24 @@ class Table:
             for repair in row.repairs:
                 counts[repair.code] = counts.get(repair.code, 0) + 1
         return counts
+
+def escape_text(text: str) -> str:
+    """Keep control characters from reaching a terminal.
+
+    Every message that carries a cell, a column name or a path from the input
+    goes through this, not only the body of the report, so a header containing
+    an escape sequence cannot move the cursor of whoever reads stderr.
+    """
+
+    out = []
+    for char in text:
+        if char in "\n\t":
+            out.append(" ")
+        elif ord(char) < 32 or ord(char) == 127:
+            out.append("\\x%02x" % ord(char))
+        elif unicodedata.category(char) in ("Cf", "Co", "Cs"):
+            out.append("\\u%04x" % ord(char))
+        else:
+            out.append(char)
+    return "".join(out)
+

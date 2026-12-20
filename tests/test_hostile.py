@@ -57,12 +57,12 @@ class MalformedCsvTest(TempDirTestCase):
             in_stdout="unterminated_quote",
         )
 
-    def test_only_quotes_is_rejected_as_a_header_without_rows(self) -> None:
+    def test_only_quotes_names_the_column_it_could_not_find(self) -> None:
         self.assert_cli_decides(
             b'"""\n""""\n',
             b"id,amount,date\nA1,10,2026-01-01\n",
             3,
-            in_stderr="header found but no data rows",
+            in_stderr="column 'id' not found",
         )
 
     def test_quotes_everywhere_are_read_as_broken_numbers(self) -> None:
@@ -128,12 +128,12 @@ class MalformedCsvTest(TempDirTestCase):
     def test_empty_file_is_rejected(self) -> None:
         self.assert_cli_decides(b"", b"id,amount,date\nA1,10,2026-01-01\n", 3, in_stderr="file is empty")
 
-    def test_header_only_is_rejected(self) -> None:
+    def test_a_header_only_side_is_all_only_in_a(self) -> None:
         self.assert_cli_decides(
-            b"id,amount,date\n",
             b"id,amount,date\nA1,10,2026-01-01\n",
-            3,
-            in_stderr="header found but no data rows",
+            b"id,amount,date\n",
+            1,
+            in_stdout="only_in_a",
         )
 
 

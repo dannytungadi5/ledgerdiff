@@ -1,46 +1,46 @@
 {
   "run": {
     "date": "2026-12-20",
-    "window": "11:29 to 11:33 UTC",
+    "window": "12:13 to 12:19 UTC",
     "python": "3.10.12",
     "platform": "Linux-7.3.4-x86_64-with-glibc2.35",
-    "commit": "327046438820603c5f99b5c6f9382b963930777e",
+    "commit": "8ed3e97eda99ceee4d111dbfa7af1a9558f058a6",
     "clean": true,
     "changed_files": [],
-    "tree_fingerprint": "0e52e0e61cfbcd11e8e2e0ce05b4bb943e2595d9",
+    "tree_fingerprint": "09b210762a7fbc170e5895f21ddfde105039cd05",
     "ci_workflow": "https://github.com/dannytungadi5/ledgerdiff/actions/workflows/verify.yml"
   },
   "tests": {
-    "discovered": 279,
-    "run": 279,
-    "passed": 279,
+    "discovered": 291,
+    "run": 291,
+    "passed": 291,
     "failed": 0,
     "errors": 0,
     "skipped": 0,
-    "seconds": 63.673,
-    "tail": ".......................................................................................................................................................................................................................................................................................\n----------------------------------------------------------------------\nRan 279 tests in 63.673s\n\nOK"
+    "seconds": 91.528,
+    "tail": "...................................................................................................................................................................................................................................................................................................\n----------------------------------------------------------------------\nRan 291 tests in 91.528s\n\nOK"
   },
   "verify": {
     "checks": 6,
     "passed": 6,
     "failed": 0,
-    "output": "LedgerDiff self verification 2026-12-20T11:32:40+00:00\n\n[pass] test suite               279 tests ran, 279 passed, 0 failed, 0 skipped\n[pass] example reconciliation   4 differences, exit code 1, reasons amount_outside_tolerance, duplicate_count_mismatch, only_in_a, only_in_b\n[pass] hostile input            exit code 3, no traceback: True\n[pass] README example output    the README example block matches this run line for line\n[pass] evidence vs this tree    commit 327046438820 is in this history and the tree fingerprint still matches (0e52e0e61cfb)\n[pass] docs vs evidence         README.md and RESULTS.md match evidence.json\n\nResult: 6/6 checks passed, 0 failed, 279 tests ran"
+    "output": "LedgerDiff self verification 2026-12-20T12:18:17+00:00\n\n[pass] test suite               291 tests ran, 291 passed, 0 failed, 0 skipped\n[pass] example reconciliation   4 differences, exit code 1, reasons amount_outside_tolerance, duplicate_count_mismatch, only_in_a, only_in_b\n[pass] hostile input            exit code 3, no traceback: True\n[pass] README example output    the README example block matches this run line for line\n[pass] evidence vs this tree    commit 8ed3e97eda99 is in this history and the tree fingerprint still matches (09b210762a7f)\n[pass] docs vs evidence         README.md and RESULTS.md match evidence.json\n\nResult: 6/6 checks passed, 0 failed, 291 tests ran"
   },
   "fuzz": {
     "cases": 300,
     "corpus_files": 7,
     "crashes": 0,
     "timeouts": 0,
-    "seconds": 16.621,
-    "output": "seed: 11\ncorpus files: 7\ncases: 300\ncrashes: 0\ntimeouts: 0\nexit codes: 0 x6, 1 x45, 3 x249\nseconds: 16.621"
+    "seconds": 16.687,
+    "output": "seed: 11\ncorpus files: 7\ncases: 300\ncrashes: 0\ntimeouts: 0\nexit codes: 0 x6, 1 x45, 3 x249\nseconds: 16.687"
   },
   "benchmark": {
     "rows_a": 20000,
     "rows_b": 19626,
     "matched": 19626,
     "differences": 1197,
-    "seconds": 2.407,
+    "seconds": 2.353,
     "peak_memory_mib": 122.6,
-    "output": "seed: 7\nrows in a: 20000\nrows in b: 19626\nbytes in a: 635599\nbytes in b: 623712\nmatched rows: 19626\ndifferences: 1197\nnotes: 0\nseconds: 2.407\npeak memory MiB: 122.6\nexit code: 1"
+    "output": "seed: 7\nrows in a: 20000\nrows in b: 19626\nbytes in a: 635599\nbytes in b: 623712\nmatched rows: 19626\ndifferences: 1197\nnotes: 0\nseconds: 2.353\npeak memory MiB: 122.6\nexit code: 1"
   }
 }

@@ -750,8 +750,6 @@ def read_table(
         repaired, row_repairs = _repaired_row(line, values, width, detected)
         rows.append(RawRow(line=line, values=repaired, repairs=row_repairs))
 
-    if not rows:
-        raise InputError("%s: header found but no data rows" % path)
 
     return Table(
         path=path,
