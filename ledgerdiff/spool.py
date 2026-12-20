@@ -204,6 +204,50 @@ class _LightRow(dict):
     def side(self) -> str:
         return self["side"]
 
+    @property
+    def account(self):
+        return self["account"] or None
+
+    @property
+    def key_text(self) -> str:
+        return self["key"]
+
+    @property
+    def source(self) -> str:
+        return self["file"]
+
+    @property
+    def problems(self):
+        return self["problems"]
+
+    @property
+    def amount(self):
+        """The amount as the report prints it, which is what this row holds."""
+
+        text = self["amount"]
+        return None if text == "" else text
+
+    @property
+    def moment(self):
+        """The date as the report prints it, in the shape a reader calls describe()."""
+
+        text = self["date"]
+        if not text:
+            return None
+        return _PrintedDate(text)
+
+
+class _PrintedDate:
+    """A date already rendered, which a reader can ask to describe itself."""
+
+    __slots__ = ("text",)
+
+    def __init__(self, text: str) -> None:
+        self.text = text
+
+    def describe(self) -> str:
+        return self.text
+
 
 class _LightDecision:
     """A decision read back from the spool, carrying what the report prints."""
