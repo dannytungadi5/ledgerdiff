@@ -31,6 +31,7 @@ class Record:
     repairs: List[Repair] = field(default_factory=list)
     problems: List[str] = field(default_factory=list)
     account: Optional[str] = None
+    source: Optional[str] = None
 
     @property
     def key_text(self) -> str:
@@ -139,6 +140,7 @@ def prepare_table(
                 repairs=repairs,
                 problems=problems,
                 account=account,
+                source=table.path,
             )
         )
     return Prepared(table, records, number_format, date_order, compare_columns=compare_columns)
@@ -159,6 +161,8 @@ def prepare_directory(
     config: MatchConfig,
     decimal_separator: Optional[str] = None,
     thousands_separator: Optional[str] = None,
+    delimiter: Optional[str] = None,
+    encoding: Optional[str] = None,
 ) -> Prepared:
     """Read every file in a directory, one account per file.
 
@@ -177,7 +181,7 @@ def prepare_directory(
 
     parts: List[Prepared] = []
     for file_path in files:
-        table = read_table(str(file_path))
+        table = read_table(str(file_path), delimiter=delimiter, encoding=encoding)
         part = prepare_table(
             table,
             side,
@@ -188,6 +192,7 @@ def prepare_directory(
         account = file_path.stem
         for record in part.records:
             record.account = account
+            record.source = str(file_path)
         parts.append(part)
 
     records = [record for part in parts for record in part.records]
