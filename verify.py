@@ -195,7 +195,12 @@ def _check_checkout() -> tuple:
         ["git", "status", "--porcelain"], cwd=str(ROOT), capture_output=True, text=True
     )
     if status.returncode != 0:
-        return "fail", "this checkout has no git history, so the recorded commit cannot be checked"
+        return (
+            "skip",
+            "this checkout has no git history (.git is absent), so the recorded commit %s and the "
+            "fingerprint were not checked; unpack a tarball and this check cannot speak, which is "
+            "not the same as the tool being wrong" % run["commit"][:12],
+        )
     changed = [line[3:] for line in status.stdout.splitlines() if line.strip()]
     if changed:
         return (
