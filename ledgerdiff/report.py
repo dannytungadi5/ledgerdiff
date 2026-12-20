@@ -275,6 +275,7 @@ def render_text(
     max_findings: int = 200,
     show_notes: bool = True,
     mode: str = "",
+    materiality: bool = False,
 ) -> str:
     left = _view(left)
     right = _view(right)
@@ -348,12 +349,14 @@ def render_text(
             "  ... %d more decision(s) not shown"
             % (len(result.decisions) - len(shown_decisions))
         )
-    lines.append("")
-    # The block covers the findings this report shows: with --no-notes the notes
-    # are hidden above, so they are not summed here either.
-    lines.extend(
-        summarize(list(differences) + (list(notes) if show_notes else [])).lines()
-    )
+    if materiality:
+        # Off by default, so the report a reader already parses does not change
+        # shape. The block covers the findings this report shows: with
+        # --no-notes the notes are hidden above, so they are not summed here.
+        lines.append("")
+        lines.extend(
+            summarize(list(differences) + (list(notes) if show_notes else [])).lines()
+        )
     exit_code = exit_code_for(result)
     lines.append("")
     lines.append(
@@ -494,6 +497,7 @@ def iter_json(
     right,
     mode: str = "",
     chunk_size: int = 65536,
+    materiality: bool = False,
 ):
     """The JSON report, in pieces, so a caller can write it as it is made."""
 
@@ -533,10 +537,6 @@ def iter_json(
             },
         ),
         (
-            "materiality",
-            summarize(list(differences) + list(result.notes)).as_json(),
-        ),
-        (
             "summary",
             {
                 "matched": result.matched,
@@ -558,6 +558,18 @@ def iter_json(
             },
         ),
     ]
+    if materiality:
+        # The key appears only when it is asked for, so a reader parsing the
+        # default JSON sees exactly the object they saw before. It sits after
+        # the configuration and before the files, so a reader of the first
+        # screen of the report sees it.
+        head.insert(
+            3,
+            (
+                "materiality",
+                summarize(list(differences) + list(result.notes)).as_json(),
+            ),
+        )
     # The four lists are what make a report large, so each one is written out
     # an item at a time instead of being built into a list first.
     streams = [
@@ -601,5 +613,6 @@ def render_json(
     left,
     right,
     mode: str = "",
+    materiality: bool = False,
 ) -> str:
-    return "".join(iter_json(result, config, left, right, mode))
+    return "".join(iter_json(result, config, left, right, mode, materiality=materiality))

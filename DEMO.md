@@ -86,11 +86,6 @@ Decisions: 6
   d1d0bc09a  key=TX-1006  paired=0 identical=0 only_in_a=0 only_in_b=1
     b line 5    only in b
 
-Materiality by reason code: 3 code(s), 115.05 in all, 0 finding(s) without a usable amount
-  amount_outside_tolerance difference 1 finding(s)  0.05
-  only_in_a                difference 2 finding(s)  100.00
-  only_in_b                difference 1 finding(s)  15.00
-
 Summary: 3 row(s) matched, 4 difference(s), 0 note(s), exit code 1
 ```
 
@@ -159,12 +154,6 @@ Decisions: 6
   d72eb0b75  account=AC-3  key=TX-1006  account present on one side only  paired=0 identical=0 only_in_a=0 only_in_b=1
     b line 5    only in b
 
-Materiality by reason code: 4 code(s), 200.00 in all, 0 finding(s) without a usable amount
-  account_missing_in_a     difference 1 finding(s)  not money
-  amount_outside_tolerance difference 1 finding(s)  0.05
-  balance_mismatch         difference 2 finding(s)  99.95
-  only_in_a                difference 2 finding(s)  100.00
-
 Summary: 3 row(s) matched, 6 difference(s), 0 note(s), exit code 1
 ```
 
@@ -213,16 +202,16 @@ python3 -m ledgerdiff --format json left.csv right.csv   # exit 1, first 30 of 3
     "account_column": "",
     "mode": "whole file"
   },
-  "files": {
-    "a": {
-      "path": "left.csv",
-      "rows": 5,
-      "delimiter": ",",
-      "encoding": "utf-8",
-      "number_format": {
-        "decimal_separator": ".",
-        "thousands_separator": null
+  "materiality": {
+    "codes": [
+      {
+        "code": "amount_outside_tolerance",
+        "severity": "difference",
+        "count": 1,
+        "total": "0.05",
+        "not_summed": 0
       },
+      {
 ... 336 more line(s) of the same report
 ```
 
@@ -235,5 +224,10 @@ the group, its id and the rows it holds, so a reader can go from a line of the
 report to the decision behind it without running anything else. The fourth is the
 same reconciliation as JSON, which is what a script reads: the summary carries the
 exit code and the reason counts, and every finding and decision is an object with
-its own id.
+its own id. The JSON run also passes --materiality, which is off by
+default so that the report a reader already parses does not change shape:
+the `materiality` object lists one entry per reason code, how many findings
+carry it, and for the codes that carry money the total of their absolute
+amounts, so a reader sees at a glance which kind of difference is worth the
+most. The same block is printed in the text report when the flag is given.
 

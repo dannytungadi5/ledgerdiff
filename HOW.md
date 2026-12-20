@@ -36,7 +36,6 @@ python3 -m ledgerdiff left.csv right.csv   # exit 1
 Differences: 1
    1. only_in_a                  key=K1  decision=d33495c5b  (a line 2)
 Notes: 0
-  only_in_a                difference 1 finding(s)  10.00
 Summary: 0 row(s) matched, 1 difference(s), 0 note(s), exit code 1
 ```
 
@@ -52,7 +51,6 @@ python3 -m ledgerdiff left.csv right.csv   # exit 1
 Differences: 1
    1. only_in_b                  key=K1  decision=d33495c5b  (b line 2)
 Notes: 0
-  only_in_b                difference 1 finding(s)  10.00
 Summary: 0 row(s) matched, 1 difference(s), 0 note(s), exit code 1
 ```
 
@@ -68,7 +66,6 @@ python3 -m ledgerdiff left.csv right.csv   # exit 1
 Differences: 1
    1. amount_outside_tolerance   key=K1  decision=d33495c5b  (a line 2 b line 2)
 Notes: 0
-  amount_outside_tolerance difference 1 finding(s)  0.25
 Summary: 1 row(s) matched, 1 difference(s), 0 note(s), exit code 1
 ```
 
@@ -84,7 +81,6 @@ python3 -m ledgerdiff --tolerance 0.05 left.csv right.csv   # exit 0
 Differences: 0
 Notes: 1
    1. within_tolerance           key=K1  decision=d33495c5b  (a line 2 b line 2)
-  within_tolerance         note       1 finding(s)  0.01
 Summary: 1 row(s) matched, 0 difference(s), 1 note(s), exit code 0
 ```
 
@@ -100,7 +96,6 @@ python3 -m ledgerdiff left.csv right.csv   # exit 1
 Differences: 1
    1. date_mismatch              key=K1  decision=d33495c5b  (a line 2 b line 2)
 Notes: 0
-  date_mismatch            difference 1 finding(s)  not money
 Summary: 1 row(s) matched, 1 difference(s), 0 note(s), exit code 1
 ```
 
@@ -116,7 +111,6 @@ python3 -m ledgerdiff left.csv right.csv   # exit 1
 Differences: 1
    1. duplicate_count_mismatch   key=K1  decision=d33495c5b
 Notes: 0
-  duplicate_count_mismatch difference 1 finding(s)  not money
 Summary: 1 row(s) matched, 1 difference(s), 0 note(s), exit code 1
 ```
 
@@ -132,7 +126,6 @@ python3 -m ledgerdiff left.csv right.csv   # exit 0
 Differences: 0
 Notes: 1
    1. duplicate_exact            key=K1  decision=d33495c5b
-  duplicate_exact          note       1 finding(s)  not money
 Summary: 2 row(s) matched, 0 difference(s), 1 note(s), exit code 0
 ```
 
@@ -149,7 +142,6 @@ Differences: 2
    1. missing_key                key=<none>  (a line 2)
    2. missing_key                key=<none>  (b line 2)
 Notes: 0
-  missing_key              difference 2 finding(s)  not money
 Summary: 0 row(s) matched, 2 difference(s), 0 note(s), exit code 1
 ```
 
@@ -165,7 +157,6 @@ python3 -m ledgerdiff left.csv right.csv   # exit 3
 Differences: 2
    1. unparseable_amount         key=K1  decision=d33495c5b  (a line 2)
 Notes: 0
-  unparseable_amount       difference 1 finding(s)  not money
 Summary: 0 row(s) matched, 2 difference(s), 0 note(s), exit code 3
 ```
 
@@ -181,7 +172,6 @@ python3 -m ledgerdiff left.csv right.csv   # exit 3
 Differences: 2
    1. unparseable_date           key=K1  decision=d33495c5b  (a line 2)
 Notes: 0
-  unparseable_date         difference 1 finding(s)  not money
 Summary: 0 row(s) matched, 2 difference(s), 0 note(s), exit code 3
 ```
 
@@ -197,7 +187,6 @@ python3 -m ledgerdiff --account-column account left.csv right.csv   # exit 1
 Differences: 2
    2. balance_mismatch           key=AC-1  decisions=dd10ab027,de44b7740
 Notes: 0
-  balance_mismatch         difference 1 finding(s)  20.00
 Summary: 1 row(s) matched, 2 difference(s), 0 note(s), exit code 1
 ```
 
@@ -213,7 +202,6 @@ python3 -m ledgerdiff --account-column account left.csv right.csv   # exit 0
 Differences: 0
 Notes: 1
    1. balance_ok                 key=AC-1  decision=de44b7740
-  balance_ok               note       1 finding(s)  0.00
 Summary: 1 row(s) matched, 0 difference(s), 1 note(s), exit code 0
 ```
 
@@ -229,7 +217,6 @@ python3 -m ledgerdiff --account-column account left.csv right.csv   # exit 1
 Differences: 2
    1. account_missing_in_b       key=AC-1  decision=de44b7740
 Notes: 0
-  account_missing_in_b     difference 1 finding(s)  not money
 Summary: 0 row(s) matched, 2 difference(s), 0 note(s), exit code 1
 ```
 
@@ -245,7 +232,6 @@ python3 -m ledgerdiff --account-column account left.csv right.csv   # exit 1
 Differences: 2
    1. account_missing_in_a       key=AC-1  decision=de44b7740
 Notes: 0
-  account_missing_in_a     difference 1 finding(s)  not money
 Summary: 0 row(s) matched, 2 difference(s), 0 note(s), exit code 1
 ```
 
@@ -261,7 +247,6 @@ python3 -m ledgerdiff --account-column account left.csv right.csv   # exit 0
 Differences: 0
 Notes: 2
    1. empty_account              key=<none>
-  empty_account            note       1 finding(s)  not money
 Summary: 1 row(s) matched, 0 difference(s), 2 note(s), exit code 0
 ```
 
@@ -277,7 +262,6 @@ python3 -m ledgerdiff --compare note left.csv right.csv   # exit 1
 Differences: 1
    1. field_mismatch             key=K1  decision=d33495c5b  (a line 2 b line 2)
 Notes: 0
-  field_mismatch           difference 1 finding(s)  not money
 Summary: 1 row(s) matched, 1 difference(s), 0 note(s), exit code 1
 ```
 
@@ -293,7 +277,6 @@ python3 -m ledgerdiff --compare-all left.csv right.csv   # exit 1
 Differences: 1
    1. column_missing_in_b        key=note
 Notes: 0
-  column_missing_in_b      difference 1 finding(s)  not money
 Summary: 1 row(s) matched, 1 difference(s), 0 note(s), exit code 1
 ```
 
@@ -309,7 +292,6 @@ python3 -m ledgerdiff left.csv right.csv   # exit 1
 Differences: 12
 Notes: 1
    1. large_group_greedy         key=K1  decision=d33495c5b
-  large_group_greedy       note       1 finding(s)  not money
 Summary: 3 row(s) matched, 12 difference(s), 1 note(s), exit code 1
 ```
 
@@ -325,7 +307,6 @@ python3 -m ledgerdiff --double-post-hint left.csv right.csv   # exit 1
 Differences: 1
 Notes: 1
    1. possible_double_post       key=K2  decision=decf1e0e8  (a line 3)
-  possible_double_post     note       1 finding(s)  not money
 Summary: 1 row(s) matched, 1 difference(s), 1 note(s), exit code 1
 ```
 
@@ -341,7 +322,6 @@ python3 -m ledgerdiff left.csv right.csv   # exit 0
 Differences: 0
 Notes: 1
    1. day_precision              key=K1  decision=d33495c5b  (a line 2 b line 2)
-  day_precision            note       1 finding(s)  not money
 Summary: 1 row(s) matched, 0 difference(s), 1 note(s), exit code 0
 ```
 
@@ -357,7 +337,6 @@ python3 -m ledgerdiff left.csv right.csv   # exit 0
 Differences: 0
 Notes: 1
    1. date_timezone_conflict     key=K1  decision=d33495c5b  (a line 2 b line 2)
-  date_timezone_conflict   note       1 finding(s)  not money
 Summary: 1 row(s) matched, 0 difference(s), 1 note(s), exit code 0
 ```
 
@@ -373,7 +352,6 @@ python3 -m ledgerdiff left.csv right.csv   # exit 1
 Differences: 3
 Notes: 1
    1. ambiguous_pairing          key=K1  decision=d33495c5b
-  ambiguous_pairing        note       1 finding(s)  not money
 Summary: 2 row(s) matched, 3 difference(s), 1 note(s), exit code 1
 ```
 
@@ -389,7 +367,6 @@ python3 -m ledgerdiff left.csv right.csv   # exit 1
 Differences: 1
 Notes: 1
    1. duplicate_field_order      key=K1  decision=d33495c5b
-  duplicate_field_order    note       1 finding(s)  not money
 Summary: 1 row(s) matched, 1 difference(s), 1 note(s), exit code 1
 ```
 
@@ -405,7 +382,6 @@ python3 -m ledgerdiff left.csv right.csv   # exit 0
 Differences: 0
 Notes: 1
    1. naive_assumed_utc          key=K1  decision=d33495c5b  (a line 2 b line 2)
-  naive_assumed_utc        note       1 finding(s)  not money
 Summary: 1 row(s) matched, 0 difference(s), 1 note(s), exit code 0
 ```
 
@@ -421,7 +397,6 @@ python3 -m ledgerdiff --account-column account left.csv right.csv   # exit 3
 Differences: 1
 Notes: 1
    1. balance_skipped            key=AC-1  decision=de44b7740
-  balance_skipped          note       1 finding(s)  not money
 Summary: 1 row(s) matched, 1 difference(s), 1 note(s), exit code 3
 ```
 
@@ -437,7 +412,6 @@ python3 -m ledgerdiff --compare-all left.csv right.csv   # exit 1
 Differences: 1
    1. column_missing_in_a        key=note
 Notes: 0
-  column_missing_in_a      difference 1 finding(s)  not money
 Summary: 1 row(s) matched, 1 difference(s), 0 note(s), exit code 1
 ```
 
@@ -453,7 +427,6 @@ python3 -m ledgerdiff --compare-all left/ right/   # exit 1
 Differences: 1
    1. column_missing_in_file     key=note
 Notes: 2
-  column_missing_in_file   difference 1 finding(s)  not money
 Summary: 2 row(s) matched, 1 difference(s), 2 note(s), exit code 1
 ```
 

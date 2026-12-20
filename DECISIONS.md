@@ -739,15 +739,24 @@ own 1.17.
 - Code: `ledgerdiff/budget.py`, `ledgerdiff/cli.py`
 - Tests: `tests/test_budget.py`, `tests/test_cli.py`
 
-## 56. What the differences cost, by reason code
+## 56. What the differences cost, behind a flag, and off by default
 
 An operator reading a report wants one thing before the rows: which kinds of
-difference there are, how many, and how much money they carry. The tool now
-prints that, in the text report after the decisions and in the JSON report under
-`materiality`, and it is an addition: no pairing, matching, tolerance, verdict,
-exit code or existing finding's wording changed, and `budget.py` did not move
-because the summary is computed from findings the run has already made, one
-small accumulator per reason code rather than per finding.
+difference there are, how many, and how much money they carry. `--materiality`
+prints that, as a block in the text report after the decisions and as a
+`materiality` object in the JSON report. It is off by default, and that is the
+decision this entry records: the report a reader already parses does not change
+shape, and `tests/spool_reference.json`, which pins the exact bytes of the
+report on 202 fixtures and the documented command line, is untouched and still
+passes. `tests/test_materiality.py::TheDefaultReportIsTheRecordedBytes` holds
+the default output to those hashes, so a future change that leaks into the
+default report fails there rather than in a re-recorded file.
+
+The summary aggregates findings the run has already made, one small accumulator
+per reason code rather than per finding, and nothing else depends on it: no
+pairing, matching, tolerance, verdict or exit code changes, and `budget.py` did
+not move. The benchmark peak measured 109.1 MiB before the flag existed and
+109.1 MiB with it.
 
 The rules, which are the whole design. Every code that appears is listed with
 its count, differences and notes alike. A code carries money when its findings
@@ -763,21 +772,22 @@ context, wide enough for the tool's whole exact domain, so a total is exact.
 With `--no-notes` the notes are hidden, so they are left out of the block too,
 and the block always covers exactly the findings the report shows.
 
-**What moved because output moved.** `tests/spool_reference.json` pins the exact
-bytes of the report on 202 fixtures and the documented command line, and
-`make_reference.py` re-recorded it on this build: the parity property it holds,
-that the spooled and in-memory paths render the same bytes, is unchanged and
-still tested on every fixture, and what the file no longer says is that the
-report is byte-identical to the build before the spool. `HOW.md` and `DEMO.md`
-were regenerated from real runs, as their own tests require. The benchmark peak
-measured 109.1 MiB before this change and 109.1 MiB after it, so the guard's
-constants and their bands are untouched.
+**The five limits, none of them softened.** It does not net a difference against
+its counterpart, so a +90 on one row and a -90 on another read as 180 in
+dispute. It does not convert currency: a multi-currency pair sums across
+currencies into a number that means nothing, and the block names no currency.
+It does not rank single findings, only codes, so it says which kind of
+difference carries the most money, not which row matters most. The same money
+can be counted under two codes, because a duplicated row's amount lands in
+`only_in_a` while the duplication itself lands in `duplicate_count_mismatch`, so
+the run total can exceed what is actually at stake. And the exactness of the
+totals rests on a precision constant rather than on a proof: 200 significant
+digits covers the whole input domain by a wide margin, but it is a margin, not
+a theorem.
 
-**What it does not do.** It does not net a difference against its counterpart,
-it does not convert currency, and it does not rank single findings: it says
-which code carries the most money, not which row matters most. A row whose
-amount is unreadable is counted, not valued, and the block says so on its own
-line.
+The demo shows the flag without moving the default: `demo.py` passes it to the
+JSON run, so `DEMO.md` carries the `materiality` object in the excerpt it
+prints, and the three text runs of the demo are unchanged.
 
-- Code: `ledgerdiff/materiality.py`, `ledgerdiff/report.py`
+- Code: `ledgerdiff/materiality.py`, `ledgerdiff/report.py`, `ledgerdiff/cli.py`
 - Tests: `tests/test_materiality.py`

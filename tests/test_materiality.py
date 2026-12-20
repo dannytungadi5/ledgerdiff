@@ -81,6 +81,48 @@ class TheSummaryAddsUp(unittest.TestCase):
         )
 
 
+class TheDefaultReportIsTheRecordedBytes(unittest.TestCase):
+    """Without the flag, the report is the report the record holds.
+
+    The summary is an addition behind a flag. The hashes in
+    `tests/spool_reference.json` were recorded from the build before it existed,
+    and they are the proof that the default output did not move: a byte that
+    leaks into it fails here, and re-recording the file is what would hide that.
+    """
+
+    def test_the_default_report_matches_the_reference(self) -> None:
+        import hashlib
+        import json
+
+        from tests.spool_fixtures import fixtures, run_fixture
+
+        reference = json.loads(
+            (ROOT / "tests" / "spool_reference.json").read_text(encoding="utf-8")
+        )
+        compared = 0
+        for item in fixtures()[:20]:
+            rendered = run_fixture(item, spooled=False)
+            for kind, value in rendered.items():
+                self.assertEqual(
+                    hashlib.sha256(value.encode("utf-8")).hexdigest(),
+                    reference[item.name][kind],
+                    "%s moved for %s" % (kind, item.name),
+                )
+            compared += 1
+        self.assertGreater(compared, 10)
+
+    def test_the_flag_is_what_adds_the_block(self) -> None:
+        from tests.spool_fixtures import fixtures, run_fixture
+
+        item = fixtures()[0]
+        plain = run_fixture(item, spooled=False)
+        asked = run_fixture(item, spooled=False, materiality=True)
+        self.assertNotIn("Materiality by reason code:", plain["text"])
+        self.assertIn("Materiality by reason code:", asked["text"])
+        self.assertNotIn("materiality", json.loads(plain["json"]))
+        self.assertIn("materiality", json.loads(asked["json"]))
+
+
 class TheSummaryMatchesTheFindings(unittest.TestCase):
     """On every fixture, the totals are the sum of the findings they name."""
 
@@ -89,7 +131,7 @@ class TheSummaryMatchesTheFindings(unittest.TestCase):
 
         compared = 0
         for item in fixtures()[:40]:
-            rendered = run_fixture(item, spooled=False)
+            rendered = run_fixture(item, spooled=False, materiality=True)
             report = json.loads(rendered["json"])
             findings = report["differences"] + report["notes"]
             expected = {}
@@ -117,7 +159,7 @@ class TheSummaryMatchesTheFindings(unittest.TestCase):
     def test_the_text_report_shows_the_block(self) -> None:
         from tests.spool_fixtures import fixtures, run_fixture
 
-        text = run_fixture(fixtures()[0], spooled=False)["text"]
+        text = run_fixture(fixtures()[0], spooled=False, materiality=True)["text"]
         self.assertIn("Materiality by reason code:", text)
         self.assertIn("in all", text)
         self.assertLess(text.index("Materiality by reason code:"), text.index("Summary:"))
