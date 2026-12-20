@@ -50,6 +50,20 @@ def _file_lines(prepared: Prepared, label: str) -> List[str]:
     return lines
 
 
+def _safe(text: str) -> str:
+    """Keep control characters from reaching a terminal."""
+
+    out = []
+    for char in text:
+        if char in "\n\t":
+            out.append(" ")
+        elif ord(char) < 32 or ord(char) == 127:
+            out.append("\\x%02x" % ord(char))
+        else:
+            out.append(char)
+    return "".join(out)
+
+
 def _where(finding: Finding) -> str:
     parts = []
     if finding.line_a is not None:
@@ -87,11 +101,11 @@ def _detail_text(finding: Finding) -> str:
     pieces = []
     for key in preferred:
         if key in finding.detail:
-            pieces.append("%s=%s" % (key, finding.detail[key]))
+            pieces.append("%s=%s" % (key, _safe(str(finding.detail[key]))))
     for key, value in finding.detail.items():
         if key in preferred or key in ("line", "line_a", "line_b", "side"):
             continue
-        pieces.append("%s=%s" % (key, value))
+        pieces.append("%s=%s" % (key, _safe(str(value))))
     return " ".join(pieces)
 
 
@@ -100,11 +114,11 @@ def _finding_lines(findings: Sequence[Finding], marker: str, indent: str = "  ")
     for index, finding in enumerate(findings, start=1):
         where = _where(finding)
         detail = _detail_text(finding)
-        head = "%s%2d. %-26s key=%s" % (indent, index, finding.code, finding.key or "<none>")
+        head = "%s%2d. %-26s key=%s" % (indent, index, finding.code, _safe(finding.key) or "<none>")
         if where:
             head += "  (%s)" % where
         lines.append(head)
-        lines.append("%s    %s" % (indent, finding.message))
+        lines.append("%s    %s" % (indent, _safe(finding.message)))
         if detail:
             lines.append("%s    %s" % (indent, detail))
     return lines

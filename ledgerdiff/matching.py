@@ -72,6 +72,8 @@ class MatchConfig:
     max_group_size: int = MAX_ENUMERATED_GROUP
     account_column: Optional[str] = None
     balance_check: bool = True
+    compare_all: bool = False
+    date_order: str = "auto"
 
 
 @dataclass
@@ -104,6 +106,7 @@ class Prepared:
     date_order: DateOrder
     parts: List["Prepared"] = field(default_factory=list)
     source: Optional[str] = None
+    compare_columns: List[str] = field(default_factory=list)
 
 
 @dataclass
@@ -174,7 +177,16 @@ def prepare_table(
         number_format.decimal_separator = decimal_separator
     if thousands_separator is not None:
         number_format.thousands_separator = thousands_separator
+    if config.compare_all:
+        reserved = set(key_indexes) | {amount_index, date_index}
+        for position, column in enumerate(table.header):
+            if position not in reserved and column not in compare_columns:
+                compare_columns.append(column)
+    for column in compare_columns:
+        _require_column(table, column, "compare")
     date_order = infer_date_order(row.values[date_index] for row in table.rows)
+    if config.date_order in ("dmy", "mdy"):
+        date_order = DateOrder(config.date_order, True, {"forced": 1})
 
     records: List[Record] = []
     for row in table.rows:
@@ -221,7 +233,7 @@ def prepare_table(
                 account=account,
             )
         )
-    return Prepared(table, records, number_format, date_order)
+    return Prepared(table, records, number_format, date_order, compare_columns=compare_columns)
 
 
 def _fingerprint(record: Record) -> Tuple[str, str, Tuple[Tuple[str, str], ...]]:
@@ -529,6 +541,7 @@ def prepare_directory(
         date_order=first.date_order,
         parts=parts,
         source=str(root),
+        compare_columns=list(first.compare_columns),
     )
 
 
@@ -584,6 +597,23 @@ def _balance_findings(
             continue
         left_rows = [record for record in left.records if record.account == account]
         right_rows = [record for record in right.records if record.account == account]
+        skipped = [
+            record
+            for record in left_rows + right_rows
+            if "unparseable_amount" in record.problems
+        ]
+        if skipped:
+            findings.append(
+                Finding(
+                    code="balance_skipped",
+                    severity="note",
+                    key=account,
+                    message="account total not compared because %d row(s) have no usable amount"
+                    % len(skipped),
+                    detail={"account": account, "skipped": str(len(skipped))},
+                )
+            )
+            continue
         sum_a = sum((record.amount for record in left_rows if record.amount is not None), Decimal(0))
         sum_b = sum((record.amount for record in right_rows if record.amount is not None), Decimal(0))
         within, delta, limit = config.tolerance.within(sum_a, sum_b)
@@ -687,7 +717,9 @@ def match(left: Prepared, right: Prepared, config: MatchConfig) -> MatchResult:
                 paired_right.add(id(other[index]))
                 result.matched += 1
                 stats["identical_pairs"] += 1
-                for finding in _classify(rows[index], other[index], key_text, config):
+                for finding in _classify(
+                    rows[index], other[index], key_text, config, left.compare_columns
+                ):
                     result.findings.append(finding)
                     stats[finding.code] += 1
 
@@ -741,7 +773,9 @@ def match(left: Prepared, right: Prepared, config: MatchConfig) -> MatchResult:
         for left_record, right_record in pairs:
             result.matched += 1
             stats["paired"] += 1
-            for finding in _classify(left_record, right_record, key_text, config):
+            for finding in _classify(
+                left_record, right_record, key_text, config, left.compare_columns
+            ):
                 result.findings.append(finding)
                 stats[finding.code] += 1
 
@@ -780,7 +814,11 @@ def match(left: Prepared, right: Prepared, config: MatchConfig) -> MatchResult:
 
 
 def _classify(
-    left: Record, right: Record, key_text: str, config: MatchConfig
+    left: Record,
+    right: Record,
+    key_text: str,
+    config: MatchConfig,
+    compare_columns: Sequence[str] = (),
 ) -> List[Finding]:
     findings: List[Finding] = []
     account = left.account or right.account
@@ -867,7 +905,7 @@ def _classify(
             )
         )
 
-    for column in config.compare_columns:
+    for column in compare_columns:
         left_value = left.values.get(column, "")
         right_value = right.values.get(column, "")
         if left_value != right_value:

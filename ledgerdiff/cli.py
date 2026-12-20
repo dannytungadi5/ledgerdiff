@@ -19,6 +19,9 @@ EXIT_DIFFERENCES = 1
 EXIT_USAGE = 2
 EXIT_INPUT = 3
 
+MAX_TOLERANCE = Decimal("1000000000000")
+MAX_RELATIVE_PERCENT = Decimal("1000")
+
 _DELIMITER_ALIASES = {
     "comma": ",",
     "semicolon": ";",
@@ -30,9 +33,12 @@ _DELIMITER_ALIASES = {
 
 def _decimal_option(value: str, flag: str) -> Decimal:
     try:
-        return Decimal(str(value).strip())
+        number = Decimal(str(value).strip())
     except (InvalidOperation, AttributeError):
         raise UsageError("%s expects a number, got %r" % (flag, value))
+    if not number.is_finite():
+        raise UsageError("%s must be a finite number, got %r" % (flag, value))
+    return number
 
 
 def _delimiter_option(value: Optional[str]) -> Optional[str]:
@@ -88,6 +94,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--compare",
         default="",
         help="extra columns compared verbatim, separated by commas",
+    )
+    parser.add_argument(
+        "--compare-all",
+        action="store_true",
+        help="compare every column that is not the key, the amount or the date",
     )
     parser.add_argument(
         "--tolerance",
@@ -176,17 +187,29 @@ def _config_from_args(args: argparse.Namespace) -> MatchConfig:
     absolute = _decimal_option(args.tolerance, "--tolerance")
     if absolute < 0:
         raise UsageError("--tolerance cannot be negative")
+    if absolute > MAX_TOLERANCE:
+        raise UsageError(
+            "--tolerance above %s would forgive any difference; use a smaller tolerance"
+            % format(MAX_TOLERANCE, "f")
+        )
     relative = None
     cap = None
     if args.rel_tolerance is not None:
         relative = _decimal_option(args.rel_tolerance, "--rel-tolerance")
         if relative < 0:
             raise UsageError("--rel-tolerance cannot be negative")
+        if relative > MAX_RELATIVE_PERCENT:
+            raise UsageError(
+                "--rel-tolerance above %s%% is not a tolerance; use a smaller percentage"
+                % format(MAX_RELATIVE_PERCENT, "f")
+            )
         if args.rel_cap is None:
             raise UsageError("--rel-tolerance needs --rel-cap so a percentage cannot forgive any size of difference")
         cap = _decimal_option(args.rel_cap, "--rel-cap")
         if cap < 0:
             raise UsageError("--rel-cap cannot be negative")
+        if cap > MAX_TOLERANCE:
+            raise UsageError("--rel-cap above %s would forgive any difference" % format(MAX_TOLERANCE, "f"))
     elif args.rel_cap is not None:
         raise UsageError("--rel-cap only makes sense together with --rel-tolerance")
 
@@ -205,6 +228,8 @@ def _config_from_args(args: argparse.Namespace) -> MatchConfig:
         date_granularity=args.date_granularity,
         account_column=args.account_column,
         balance_check=not args.no_balance_check,
+        compare_all=args.compare_all,
+        date_order=args.date_order,
     )
 
 
@@ -214,6 +239,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     try:
         config = _config_from_args(args)
+        if args.max_findings < 0:
+            raise UsageError("--max-findings cannot be negative")
         delimiter = _delimiter_option(args.delimiter)
         left_path = Path(args.left)
         right_path = Path(args.right)
