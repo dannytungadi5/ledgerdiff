@@ -531,8 +531,10 @@ columns at 275.9; 200 rows of 300,000 characters at 149.9; and, partitioned,
 over 40 accounts at 44.2, and 200 rows of 300,000 characters over 40 accounts at
 31.9. A least squares fit with every coefficient held at zero or above gives
 1,830 bytes a row, 1.0 times the bytes and 87 bytes a cell whole-file, and 428
-bytes a row with no measurable cell or byte term partitioned, each scaled by 1.2:
-2,200 / 1.2 / 105 and 515 / 0.2 / 0. The partitioned byte term is kept at 0.2
+bytes a row with a cell term those shapes could not show, each scaled by 1.2:
+2,200 / 1.2 / 105 whole-file and 515 / 0.2 / 120 partitioned, the partitioned cell
+term charged on the largest account's cells; entry 54 measures the shapes that
+forced it. The partitioned byte term is kept at 0.2
 rather than the fitted zero because a pair of a few very long rows is the one
 shape where the partition's streaming could stop being true, and on that shape
 it estimates 1.73 times its peak rather than falling under it.
@@ -593,3 +595,62 @@ and held by `tests/test_demo.py`, so neither can be typed by hand and drift.
 - Code: `ledgerdiff/matching.py`, `ledgerdiff/findings.py`, `ledgerdiff/csvio.py`, `ledgerdiff/budget.py`, `ledgerdiff/spool.py`, `ledgerdiff/cli.py`, `ledgerdiff/status.py`, `demo.py`
 - Tests: `tests/test_directory.py`, `tests/test_csv_reader.py`, `tests/test_partition.py`, `tests/test_cli.py`, `tests/test_explain.py`, `tests/test_spool_identity.py`, `tests/test_demo.py`
 
+## 54. The partitioned estimate is charged on the largest account, and the comment beside it says so
+
+The partitioned path was estimated with no cell term, because the shapes entry 52
+fitted had forty accounts to a pair: a part is a fortieth of the file, so its
+width nearly vanished from the fit and a zero was the honest coefficient for
+those shapes. The path does not always hold a fortieth. With one account, or
+two, the part it holds is nearly the whole file and the width comes back, and the
+guard accepted pairs that then needed five to fifteen times the memory it had
+assumed. The cell term is now charged on the cells of the largest single account
+rather than on the whole file: `budget.largest_account_cells` reads the account
+column and returns the largest part's cell count, `estimate_peak_bytes` takes it
+as `largest_cells`, and the command line passes it on the partitioned path and
+none on the fallback re-check, which is whole-file and charges every cell.
+
+**The constant is 120 bytes a cell, and the band was not widened to reach it.**
+The first value tried was 160, and the CI job on the 5,000 by 500 single-account
+pair measured 358.2 MiB against an estimate of 801.8, outside the band the test
+asserts, which is that the estimate is at least the peak and under twice it. The
+assertion was doing its job; the estimate was wrong, and the constant came down
+to 120. Measured on this build on 2026-12-20, one child process per run, with
+the estimate the constants produce for the same pair:
+
+    20,000 rows by 50 columns, one account     2,000,000 cells in the part   272.7 MiB peak   281.4 MiB estimate   1.03
+    20,000 rows by 200 columns, two accounts   4,000,000 cells in the part   420.7 MiB peak   512.6 MiB estimate   1.22
+    5,000 rows by 500 columns, one account     5,000,000 cells in the part   409.4 MiB peak   611.1 MiB estimate   1.49
+    5,000 rows by 500 columns, forty accounts    125,000 cells in the part    31.9 MiB peak    53.2 MiB estimate   1.67
+
+The same 5,000 by 500 single-account pair peaked at 358.2 MiB in the Linux CI job
+on Python 3.12 at 20:19 UTC on 2026-12-20, against the same 611.1 MiB estimate,
+1.71 times the peak: the estimate does not depend on the machine, the peak does.
+The constant is fitted to those shapes and it is a band, not a bound. What holds
+it is `tests_heavy/test_spool_peak.py::ThePartitionedEstimateSeesTheLargestAccount`,
+which measures the three single- and two-account shapes and asserts the estimate
+is at least the peak and under twice it, and the 40-account shape above is the
+price of the term: a pair whose parts are tiny is over-estimated, at 1.67 times
+its peak, which refuses a pair that would have fitted rather than admitting one
+that dies.
+
+**The comments were wrong about their own constant, and that is the same defect
+one level up.** `budget.py` said the partitioned path had nothing measurable for
+a cell and called 120 history, and `README.md` said the 40-account wide shape
+estimates 69 MiB and that the band on the measured shapes runs from 1.03 to 1.78.
+The code estimates 53.2 for that shape, and no run produced 1.78: the band the
+tests hold is one to two times the peak, and the ratios measured are the four in
+the table above. The docstring, the comment beside the constant, the README
+paragraph and entry 52 now say what the code does, and every figure in them is
+one of those runs.
+
+The rest of the round, each one a claim that did not match the code: the scratch
+file's write, flush, read and copy failures now all raise `SpoolError`, which is
+exit 4, with a stub that raises each one rather than filling a disk; a run whose
+scratch file cannot be opened at all falls back to the in-memory path and is
+estimated for it; `--explain-key` is documented as the re-matching wrapper it is,
+with `tests/test_spool_identity.py` checking that explain and a three-file
+directory run reach the same decisions as the partitioned path; and the README's
+exit-4 summary and the RESULTS line that names the Linux job are in.
+
+- Code: `ledgerdiff/budget.py`, `ledgerdiff/cli.py`, `ledgerdiff/spool.py`, `ledgerdiff/matching.py`
+- Tests: `tests_heavy/test_spool_peak.py`, `tests_heavy/test_calibration.py`, `tests/test_spool_identity.py`, `tests/test_cli.py`

@@ -16,7 +16,9 @@ Every row count is rows in one of the two files, so 200,000 means 400,000 rows
 read in all. The input column says which files its figure covers: "both" is the
 two files added together, "a side" is one file. Sizes are decimal megabytes,
 10^6 bytes; the peaks are MiB, 2^20 bytes. A dash means that path was not run
-for that shape, because a single-account pair has nothing to split.
+for that shape; the single-account shapes were measured whole-file only, until
+the partitioned path was measured on them for the largest-account cell term, in
+the third table below.
 
 Measured before findings and decisions moved to disk. These are the peaks the
 earlier constants were fitted to, and they are not what this build reaches:
@@ -60,11 +62,28 @@ count is rows a side, so the pair carries twice as many:
     500 columns, 40 accounts, 5,000                 5,000   10.2 MB both   5,000,000     31.9 MiB
     300,000-char rows, 40 accounts, 200               200  120.0 MB both       2,000     31.9 MiB
 
+Measured on this build on 2026-12-20, the partitioned path on the shapes that
+forced the cell term onto the largest account rather than onto the whole file.
+The row count is rows a side; the cell count is the largest single account's,
+which is the part the split holds, and the estimate is what the constants below
+produce for that pair:
+
+    shape                                rows a side   input bytes   largest part cells      peak     estimate
+    50 columns, one account                    20,000   4.6 MB both          2,000,000   272.7 MiB    281.4 MiB
+    200 columns, two accounts                  20,000  16.6 MB both          4,000,000   420.7 MiB    512.6 MiB
+    500 columns, one account                    5,000  10.2 MB both          5,000,000   409.4 MiB    611.1 MiB
+    500 columns, forty accounts                 5,000  10.2 MB both            125,000    31.9 MiB     53.2 MiB
+
+The 500-column single-account pair peaked at 358.2 MiB in the Linux CI job on
+Python 3.12 at 20:19 UTC on 2026-12-20, where the estimate is the same 611.1
+MiB: the estimate does not depend on the machine, the peak does.
+
 The partitioned wide shape is the one line that appears in both sets, and the
 two figures are not the same measurement: 372.6 MiB is what it peaked at before
 the spool, and 31.9 MiB is what it peaks at now. `DECISIONS.md` entry 42 records
-what the guard does with these figures, entry 46 the first fit, and entry 52 the
-refit that these constants come from.
+what the guard does with these figures, entry 46 the first fit, entry 52 the
+refit that these constants come from, and entry 54 the largest-account cell
+term.
 
 """
 
@@ -83,10 +102,9 @@ from .model import normalize_header
 # by roughly half: the figures below are the least squares fit to seven measured
 # shapes, scaled by 1.2. Whole file: 1,830 bytes a row, 1.0 times the bytes and
 # 87 bytes a cell, giving 2,200 / 1.2 / 105. Partitioned: 428 bytes a row and
-# nothing measurable for a cell, because only one account's part is in memory at
-# a time, giving 515 bytes a row; its byte term is 0.2 of the file rather than
-# 1.0 because the bytes are streamed per account, and it is kept at all only
-# because a pair of a few very long rows is the shape where that could stop
+# 100 bytes a cell, giving 515 and 120; its byte term is 0.2 of the file rather
+# than 1.0 because the bytes are streamed per account, and it is kept at all
+# only because a pair of a few very long rows is the shape where that could stop
 # being true.
 PARTITIONED_BYTES_PER_ROW = 515
 PARTITIONED_PER_BYTE = 0.2
@@ -96,12 +114,27 @@ WHOLE_FILE_PER_BYTE = 1.2
 # a 20,000 by 50 pair is 4.6 MB and peaks at 275.9 MiB on this build, and a 100
 # by 50,000 pair is 20.7 MB and peaks at 1,031.3 MiB. The cell term is the
 # third term of the same fit as the other two, not a margin bolted on: the least
-# squares fit over the fifteen shapes in the table below leaves 87 bytes a cell
-# whole-file, and nothing measurable a cell on the partitioned path, where only
-# one account's part is in memory at a time. Multiplied by the same 1.2 as the
-# other terms that is 105 whole-file and 0 partitioned. The 120 and 75 this
-# comment used to carry belong to the fit made before findings and decisions
-# moved to disk, and are quoted here only as that history.
+# squares fit leaves 87 bytes a cell whole-file and 100 partitioned, and
+# multiplied by the same 1.2 as the other terms that is 105 and 120.
+#
+# The partitioned term is charged on the cells of the largest single account,
+# not on the whole file. That path holds one part at a time, so on the shapes
+# the fit measured, forty accounts to a pair, a part is small and the cell cost
+# nearly vanishes; with one account, or two, the part is nearly the whole file
+# and the width comes back. Measured on this build on 2026-12-20, one child
+# process per run: 20,000 rows by 50 columns in one account is 2,000,000 cells
+# and peaks at 272.7 MiB, estimated at 281.4; the same rows by 200 columns over
+# two accounts is 4,000,000 cells in the largest part and peaks at 420.7,
+# estimated at 512.6; 5,000 rows by 500 columns in one account is 5,000,000
+# cells and peaks at 409.4 here and 358.2 in a Linux CI job on Python 3.12,
+# estimated at 611.1 on either machine. The same 5,000 by 500 pair over forty accounts has 125,000
+# cells in its largest part and is estimated at 53.2 against a peak of 31.9.
+#
+# The constant is fitted to those shapes and it is a band, not a bound: the
+# heavy tests hold the estimate at one to two times the peak on the shapes they
+# measure, and a shape outside them can land outside that band. The 75 and the
+# 160 this comment used to carry belong to earlier fits and are quoted only as
+# that history.
 WHOLE_FILE_CELL_BYTES = 105
 PARTITIONED_CELL_BYTES = 120
 FLOOR_BYTES = 32 * 1024 * 1024
