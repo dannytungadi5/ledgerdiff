@@ -1,6 +1,6 @@
 # Results
 
-Everything below was produced on 2026-12-20 between 07:14 and 07:15 UTC from a fresh clone of this repository, in a newly created virtual environment, with no packages installed beyond the two that a new virtual environment already contains.
+Everything below was produced on 2026-12-20 between 07:17 and 07:18 UTC from a fresh clone of this repository, in a newly created virtual environment, with no packages installed beyond the two that a new virtual environment already contains.
 
 ```
 git clone https://github.com/dannytungadi5/ledgerdiff
@@ -10,7 +10,7 @@ python3 -m venv .venv
 
 | Item | Value |
 | ---- | ----- |
-| Date of run | 2026-12-20, 07:14 to 07:15 UTC |
+| Date of run | 2026-12-20, 07:17 to 07:18 UTC |
 | Python | 3.10.12 |
 | Platform | Linux-7.3.4-x86_64-with-glibc2.35 |
 | Packages installed for the run | none (pip and setuptools only, as a new virtual environment has) |
@@ -28,18 +28,18 @@ Output, last lines:
 
 ```
 ----------------------------------------------------------------------
-Ran 161 tests in 6.328s
+Ran 165 tests in 6.953s
 
 OK
 ```
 
-- tests discovered: 161
-- tests run: 161
-- passed: 161
+- tests discovered: 165
+- tests run: 165
+- passed: 165
 - failed: 0
 - errors: 0
 - skipped: 0
-- duration: 6.328 s
+- duration: 6.953 s
 
 One test in the suite copies the checkout to a temporary directory and runs the suite again there, which is how the "runs from a clean checkout" claim is checked. Inside that nested run the copy is marked so it does not recurse; the count above is the top level run.
 
@@ -54,14 +54,14 @@ python3 verify.py
 Output:
 
 ```
-LedgerDiff self verification 2026-12-20T07:14:56+00:00
+LedgerDiff self verification 2026-12-20T07:17:20+00:00
 
-[pass] test suite               161 tests ran, 161 passed, 0 failed, 0 skipped
+[pass] test suite               165 tests ran, 165 passed, 0 failed, 0 skipped
 [pass] example reconciliation   4 differences, exit code 1, reasons amount_outside_tolerance, duplicate_count_mismatch, only_in_a, only_in_b
 [pass] hostile input            exit code 3, no traceback: True
-[pass] README test count        README states 161, this run counted 161
+[pass] README test count        README states 165, this run counted 165
 
-Result: 4/4 checks passed, 0 failed, 161 tests ran
+Result: 4/4 checks passed, 0 failed, 165 tests ran
 ```
 
 ## Example reconciliation
@@ -110,7 +110,7 @@ Output, last lines:
 ```
 crashes: 0
 exit codes: 0 x6, 1 x220, 3 x74
-seconds: 0.330
+seconds: 0.339
 ```
 
 300 mutations of the seven corpus files, no crash, and every case ended in a documented exit code. The run is seeded, so seed 11 reproduces the same cases.

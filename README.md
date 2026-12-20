@@ -28,7 +28,7 @@ Run the tests with one command:
 python3 -m unittest discover -s tests -t .
 ```
 
-161 tests, about 6 seconds. That is the only test command; it needs nothing but Python.
+165 tests, about 7 seconds. That is the only test command; it needs nothing but Python.
 
 Self verification, also one command:
 
@@ -53,11 +53,11 @@ Last run **2026-12-20 (UTC)**, from a fresh clone in a new virtual environment w
 
 | What | Command | Result |
 | ---- | ------- | ------ |
-| Test suite | `python3 -m unittest discover -s tests -t .` | 161 discovered, 161 ran, 161 passed, 0 failed, 0 skipped, 6.328 s |
+| Test suite | `python3 -m unittest discover -s tests -t .` | 165 discovered, 165 ran, 165 passed, 0 failed, 0 skipped, 6.953 s |
 | Self verification | `python3 verify.py` | 4 of 4 checks passed |
 | Example run | `python3 -m ledgerdiff examples/ledger_a.csv examples/ledger_b.csv` | 4 differences, 1 note, exit code 1 |
 | Benchmark | `python3 benchmark.py` | 20000 rows against 19626 rows, 1197 differences, 1.801 s |
-| Fuzz run | `python3 fuzz.py --cases 300` | 300 cases from 7 corpus files, 0 crashes, 0.330 s |
+| Fuzz run | `python3 fuzz.py --cases 300` | 300 cases from 7 corpus files, 0 crashes, 0.339 s |
 
 The benchmark is deterministic: `python3 benchmark.py` with the default seed 7 always builds the same pair of files, so the row and difference counts can be reproduced exactly. The seconds depend on the machine and will move between runs.
 
@@ -96,7 +96,7 @@ Inside `ledgerdiff/`, one module per concern: `csvio.py` reads bytes into rows a
 - **Tolerance is reported, not silent.** A pair inside tolerance still produces a `within_tolerance` note with the delta and the limit, so an operator can see what was forgiven.
 - **Exit codes carry the verdict.** 0 reconciled, 1 differences, 2 bad command line, 3 unreadable input, so a shell can branch on the result without reading the report.
 - **Rows pair by cost, not by position.** Amount match first, then date, then the smallest relative difference, and identical rows pair before anything else. Groups larger than 7 rows per side use greedy pairing and say so.
-- **Ambiguity is reported, not resolved.** When two pairings explain a key equally well the report shows the alternative, because guessing would hide the ambiguity.
+- **Ambiguity is reported, not resolved.** When two pairings explain a key equally well the report shows the alternative, because guessing would hide the ambiguity. `--explain-key K1` prints the rows for that key, the cost of every pair, the chosen pairing and any equally good alternative, so the decision can be checked without reading the code.
 - **Ambiguous numeric dates are flagged.** When a file gives no evidence of day-first or month-first, day-first is assumed and every such cell is marked `ambiguous_date_order` rather than quietly interpreted.
 - **Account totals are a second signal.** Row matching and the per account sum answer different questions, so both are reported. When a row has no usable amount the total is skipped and said to be skipped (`balance_skipped`), not compared as if the row were zero.
 - **Control characters are escaped.** A key or value that carries a control byte is shown as `\x07`, so a report cannot move a terminal cursor.
