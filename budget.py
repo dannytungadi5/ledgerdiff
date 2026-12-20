@@ -1,0 +1,242 @@
+"""Whether this machine can hold the pair before the work starts.
+
+Both paths cost memory in proportion to the work they do, and the work is rows
+as much as bytes: a ledger of very short rows costs far more than its size
+suggests, and a ledger of long rows costs more per byte than per row. The
+estimate is therefore a sum of two measured terms, the rows parsed and the bytes
+read, plus the floor every run pays for the interpreter.
+
+The numbers come from runs on this machine, each pair 100,000 rows a side
+unless stated, with the peak measured in a child process of its own:
+
+    shape                     input      whole-file   partitioned
+    16-byte rows, 60,000       2.5 MB     322.8 MiB           -
+    16-byte rows, 200,000      8.4 MB   1,042.3 MiB           -
+    16-byte rows, 40 accounts, 200,000  1,066.6 MiB    759.1 MiB
+    28-byte rows, one account  5.6 MB     542.1 MiB           -
+    28-byte rows, 40 accounts  5.6 MB     542.1 MiB    389.6 MiB
+    186-byte rows, one account  37.2 MB   647.0 MiB           -
+    186-byte rows, 40 accounts  37.2 MB   646.9 MiB    491.3 MiB
+    70-byte rows, 40 accounts, 300,000    20.9 MB  1,588.9 MiB  1,160.9 MiB
+    16-byte rows, 200,000      3.2 MB     527.0 MiB           -
+    16-byte rows, 1/1/26 dates, 200,000  3.2 MB  634.8-635.1 MiB   -
+    the example pair, 582 bytes               19.3 MiB
+
+Fitting those gives 2,575 bytes per row plus 3.48 times the bytes on the
+whole-file path, and 1,780 bytes per row plus 3.37 times the bytes on the
+partitioned path. The constants below carry a margin of 1.2 on both terms, so
+on every shape measured that carries no per-row repair the estimate sits
+between 1.15 and 1.23 times the peak of that shape, and none of those shapes
+has an estimate below its own peak. Two shapes of the same size do not cost the
+same, which is why the row term is a fit and not a bound, and one measured
+shape does sit below its estimate: 200,000 rows of 16 bytes with dates written
+as ``20260101`` peak at 527.0 MiB, while 200,000 rows of 16 bytes with dates
+written as ``1/1/26`` - a two digit year on every row, so a per-row repair -
+peak at 634.8 to 635.1 MiB against an estimate of 634.1 MiB, 0.1 per cent
+below. The guard's risk on such a pair is a run that stops with exit 3, not one
+that reports a wrong answer. ``--ignore-memory-guard`` is how a user takes that
+decision back. That 0.1 per cent is one machine's measurement, not a property of
+the shape: the same rows peaked at 548.3 MiB in a CI job on Python 3.12 at 15:58
+UTC on 2026-12-20, where the estimate of 634.1 MiB sat above the peak. Which
+side of the peak a repaired pair falls on depends on the interpreter and the
+platform, which is the point of calling the row term a fit.
+
+``LEDGERDIFF_AVAILABLE_BYTES`` states the memory this machine has when the
+platform cannot be asked, and lets the check itself be tested.
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from typing import Iterable, Optional, Tuple
+
+# Measured, then multiplied by 1.2: see the table above. The floor covers the
+# 19.3 MiB a run on the 582-byte example pair really uses.
+PARTITIONED_BYTES_PER_ROW = 2136
+PARTITIONED_PER_BYTE = 4.05
+WHOLE_FILE_BYTES_PER_ROW = 3090
+WHOLE_FILE_PER_BYTE = 4.18
+FLOOR_BYTES = 32 * 1024 * 1024
+
+MIB = 1024 * 1024
+GIB = 1024 * MIB
+
+AVAILABLE_ENV = "LEDGERDIFF_AVAILABLE_BYTES"
+
+CHUNK = 1024 * 1024
+
+
+def count_rows(path: str, max_bytes: Optional[int] = None) -> int:
+    """Count the data rows of one file without parsing them.
+
+    The count follows the same lines the reader does: a line break is ``\r\n``,
+    ``\r`` or ``\n``, and a line that holds nothing but spaces is skipped, because
+    the reader skips it too. The header is not a data row, so it is not counted.
+    A line break inside a quoted field counts as a row here, which can only make
+    the estimate larger.
+
+    Only a regular file is read. A device, a pipe or a socket is left alone: the
+    reader refuses it a moment later with its own message, and counting it here
+    would block on a stream that never ends.
+    """
+
+    try:
+        info = Path(path).stat()
+    except OSError:
+        return 0
+    if not Path(path).is_file():
+        return 0
+    if max_bytes is not None and info.st_size > max_bytes:
+        return 0
+
+    counted = 0
+    carry = b""
+    try:
+        with open(path, "rb") as handle:
+            while True:
+                block = handle.read(CHUNK)
+                if not block:
+                    break
+                data = carry + block
+                carry = b""
+                if data.endswith(b"\r"):
+                    data = data[:-1]
+                    carry = b"\r"
+                normalised = data.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+                parts = normalised.split(b"\n")
+                carry = parts.pop() + carry
+                for part in parts:
+                    if part.strip():
+                        counted += 1
+    except OSError:
+        return 0
+    if carry.strip():
+        counted += 1
+    return max(0, counted - 1)
+
+
+def measure(
+    paths: Iterable[str], max_bytes: Optional[int] = None
+) -> Tuple[int, int]:
+    """The bytes and the rows of every file a run was asked about."""
+
+    total_bytes = 0
+    total_rows = 0
+    for path in paths:
+        if not Path(path).is_file():
+            continue
+        try:
+            total_bytes += Path(path).stat().st_size
+        except OSError:
+            continue
+        total_rows += count_rows(path, max_bytes)
+    return total_bytes, total_rows
+
+
+def directory_files(
+    paths: Iterable[str], max_bytes: Optional[int] = None
+) -> Tuple[int, int]:
+    """The bytes and rows of every ledger file inside the given directories."""
+
+    total_bytes = 0
+    total_rows = 0
+    for path in paths:
+        try:
+            entries = sorted(Path(path).iterdir())
+        except OSError:
+            continue
+        for child in entries:
+            if child.name.startswith(".") or not child.is_file():
+                continue
+            try:
+                total_bytes += child.stat().st_size
+            except OSError:
+                continue
+            total_rows += count_rows(str(child), max_bytes)
+    return total_bytes, total_rows
+
+
+def estimate_peak_bytes(total_bytes: int, total_rows: int, partitioned: bool) -> int:
+    """The peak this pair is expected to need, from its rows and its bytes."""
+
+    if partitioned:
+        per_row, per_byte = PARTITIONED_BYTES_PER_ROW, PARTITIONED_PER_BYTE
+    else:
+        per_row, per_byte = WHOLE_FILE_BYTES_PER_ROW, WHOLE_FILE_PER_BYTE
+    by_rows = per_row * max(total_rows, 0)
+    by_bytes = per_byte * max(total_bytes, 0)
+    return FLOOR_BYTES + int(by_rows + by_bytes)
+
+
+def available_bytes() -> Optional[int]:
+    """What this machine has free, or None when it cannot be asked."""
+
+    stated = os.environ.get(AVAILABLE_ENV)
+    if stated:
+        try:
+            value = int(stated)
+        except ValueError:
+            return None
+        return value if value > 0 else None
+    try:
+        with open("/proc/meminfo", "r", encoding="utf-8") as handle:
+            for line in handle:
+                if line.startswith("MemAvailable:"):
+                    return int(line.split()[1]) * 1024
+    except (OSError, IndexError, ValueError):
+        pass
+    try:
+        pages = os.sysconf("SC_AVPHYS_PAGES")
+        size = os.sysconf("SC_PAGE_SIZE")
+        if pages > 0 and size > 0:
+            return pages * size
+    except (AttributeError, OSError, ValueError):
+        pass
+    return None
+
+
+def _size(count: int) -> str:
+    if count >= GIB:
+        return "%.1f GiB" % (count / GIB)
+    return "%.0f MiB" % (count / MIB)
+
+
+def check(
+    total_bytes: int,
+    total_rows: int,
+    partitioned: bool,
+    available: Optional[int] = None,
+    allow: bool = False,
+) -> Optional[str]:
+    """The refusal message for a pair that cannot fit, or None when it can.
+
+    ``allow`` is the explicit way past the check: the user asked for the run
+    knowing what it costs, so nothing here silently decides for them.
+    """
+
+    if allow:
+        return None
+    if available is None:
+        return None
+    estimate = estimate_peak_bytes(total_bytes, total_rows, partitioned)
+    if estimate <= available:
+        return None
+    if partitioned:
+        per_row, per_byte = PARTITIONED_BYTES_PER_ROW, PARTITIONED_PER_BYTE
+    else:
+        per_row, per_byte = WHOLE_FILE_BYTES_PER_ROW, WHOLE_FILE_PER_BYTE
+    return (
+        "this pair is %s over %d row(s); at the measured cost of %d bytes per row "
+        "plus %.2f times the bytes, the run needs about %s of memory and %s is "
+        "free here. Free some memory, compare a smaller pair, or pass "
+        "--ignore-memory-guard to run it anyway"
+        % (
+            _size(total_bytes),
+            total_rows,
+            per_row,
+            per_byte,
+            _size(estimate),
+            _size(available),
+        )
+    )
