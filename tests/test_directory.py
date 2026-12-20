@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import unittest
-from decimal import Decimal
 
-from ledgerdiff.csvio import read_table
 from ledgerdiff.matching import MatchConfig, match, prepare_directory
 from ledgerdiff.model import InputError
 

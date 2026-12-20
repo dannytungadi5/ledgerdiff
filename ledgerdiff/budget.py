@@ -6,43 +6,30 @@ suggests, and a ledger of long rows costs more per byte than per row. The
 estimate is therefore a sum of two measured terms, the rows parsed and the bytes
 read, plus the floor every run pays for the interpreter.
 
-The numbers come from runs on this machine, each pair 100,000 rows a side
-unless stated, with the peak measured in a child process of its own:
+Each line below is one run of the tool on this machine, and every peak in it is
+that run's own, measured in a child process of its own. The row count is rows in
+one of the two files, so 200,000 means 400,000 rows read in all; the input column
+is the size the files actually measured, header included, with the files it covers; the shape name says how wide the rows were written, which is why the figure is not the product of that width and the row count; a dash means that path
+was not run for that shape, because a single-account pair has nothing to split.
 
-    shape                     input      whole-file   partitioned
-    16-byte rows, 60,000       2.5 MB     322.8 MiB           -
-    16-byte rows, 200,000      8.4 MB   1,042.3 MiB           -
-    16-byte rows, 40 accounts, 200,000  1,066.6 MiB    759.1 MiB
-    28-byte rows, one account  5.6 MB     542.1 MiB           -
-    28-byte rows, 40 accounts  5.6 MB     542.1 MiB    389.6 MiB
-    186-byte rows, one account  37.2 MB   647.0 MiB           -
-    186-byte rows, 40 accounts  37.2 MB   646.9 MiB    491.3 MiB
-    70-byte rows, 40 accounts, 300,000    20.9 MB  1,588.9 MiB  1,160.9 MiB
-    16-byte rows, 200,000      3.2 MB     527.0 MiB           -
-    16-byte rows, 1/1/26 dates, 200,000  3.2 MB  634.8-635.1 MiB   -
-    the example pair, 582 bytes               19.3 MiB
+    shape (rows per side)                      input            whole-file peak   partitioned peak
+    16-byte rows, 60,000                       2.5 MB, both          322.8 MiB                 -
+    16-byte rows, 200,000                      8.4 MB, both        1,042.3 MiB                 -
+    16-byte rows, 40 accounts, 200,000         8.4 MB, both        1,066.6 MiB         759.1 MiB
+    28-byte rows, one account, 100,000         5.6 MB, both          542.1 MiB                 -
+    28-byte rows, 40 accounts, 100,000         5.6 MB, both          542.1 MiB         389.6 MiB
+    186-byte rows, one account, 100,000       37.2 MB, both          647.0 MiB                 -
+    186-byte rows, 40 accounts, 100,000       37.2 MB, both          646.9 MiB         491.3 MiB
+    70-byte rows, 40 accounts, 300,000        20.9 MB, one         1,588.9 MiB       1,160.9 MiB
+    16-byte rows, 200,000, dates 20260101      3.2 MB, both          527.0 MiB                 -
+    16-byte rows, 200,000, dates 1/1/26        3.2 MB, both      634.8-635.1 MiB                 -
+    the example pair, 4 rows a side, 582 bytes                           19.3 MiB                 -
 
-Fitting those gives 2,575 bytes per row plus 3.48 times the bytes on the
-whole-file path, and 1,780 bytes per row plus 3.37 times the bytes on the
-partitioned path. The constants below carry a margin of 1.2 on both terms, so
-on every shape measured that carries no per-row repair the estimate sits
-between 1.15 and 1.23 times the peak of that shape, and none of those shapes
-has an estimate below its own peak. Two shapes of the same size do not cost the
-same, which is why the row term is a fit and not a bound, and one measured
-shape does sit below its estimate: 200,000 rows of 16 bytes with dates written
-as ``20260101`` peak at 527.0 MiB, while 200,000 rows of 16 bytes with dates
-written as ``1/1/26`` - a two digit year on every row, so a per-row repair -
-peak at 634.8 to 635.1 MiB against an estimate of 634.1 MiB, 0.1 per cent
-below. The guard's risk on such a pair is a run that stops with exit 3, not one
-that reports a wrong answer. ``--ignore-memory-guard`` is how a user takes that
-decision back. That 0.1 per cent is one machine's measurement, not a property of
-the shape: the same rows peaked at 548.3 MiB in a CI job on Python 3.12 at 15:58
-UTC on 2026-12-20, where the estimate of 634.1 MiB sat above the peak. Which
-side of the peak a repaired pair falls on depends on the interpreter and the
-platform, which is the point of calling the row term a fit.
+The row counts differ between lines because the first set of runs used 100,000
+rows a side and the shapes added when the row term was fitted used 200,000 and
+300,000. `DECISIONS.md` entry 42 records what the guard does with these figures
+and entry 46 records the fit.
 
-``LEDGERDIFF_AVAILABLE_BYTES`` states the memory this machine has when the
-platform cannot be asked, and lets the check itself be tested.
 """
 
 from __future__ import annotations

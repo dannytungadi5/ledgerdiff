@@ -4,11 +4,9 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 import sys
 import unittest
-from pathlib import Path
 
 from tests.support import ROOT, TempDirTestCase, run_cli, write_file
 

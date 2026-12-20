@@ -25,7 +25,6 @@ from . import budget
 from .partition import PartitionNotPossible, match_by_account
 from .report import SideView, escape_text, render_json, render_text
 from .status import (
-    EXIT_DIFFERENCES,
     EXIT_INPUT,
     EXIT_OK,
     EXIT_OUTPUT,

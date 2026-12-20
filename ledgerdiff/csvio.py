@@ -29,33 +29,6 @@ def delimiter_name(delimiter: str) -> str:
     return _DELIMITER_NAMES.get(delimiter, repr(delimiter))
 
 
-def _decode(raw: bytes, path: str) -> Tuple[str, str, List[Repair]]:
-    """Decode file bytes, recording how the text was recovered."""
-
-    repairs: List[Repair] = []
-    had_bom = raw.startswith(codecs.BOM_UTF8)
-    try:
-        text = raw.decode("utf-8-sig")
-        encoding = "utf-8"
-    except UnicodeDecodeError:
-        try:
-            text = raw.decode("cp1252")
-            encoding = "cp1252"
-            repairs.append(
-                Repair("encoding_cp1252", "file is not valid UTF-8; decoded as cp1252")
-            )
-        except UnicodeDecodeError:  # pragma: no cover - cp1252 maps every byte
-            text = raw.decode("utf-8", "replace")
-            encoding = "utf-8"
-            repairs.append(
-                Repair("encoding_replaced", "invalid byte sequences were replaced")
-            )
-    if had_bom:
-        repairs.append(Repair("bom", "stripped a UTF-8 byte order mark"))
-    text = text.replace("\ufeff", "")
-    return text, encoding, repairs
-
-
 def _count_outside_quotes(line: str, delimiter: str) -> int:
     count = 0
     in_quotes = False

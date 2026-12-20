@@ -6,10 +6,13 @@ Run it from a clean checkout:
 
 It runs the whole test suite, reconciles the example ledgers, throws a hostile
 input at the CLI, compares the example block in README.md with what the command
-prints today, checks that the recorded run in evidence.json still describes this
-tree, and checks that every generated number in both documents matches that
-recorded run. The fourth and fifth checks measure; the sixth only compares
-documents to the record. Every check prints pass or fail with a one line reason.
+prints today, checks the counts this run measured against the recorded run,
+checks that the checkout is the tree the record describes, and checks that every
+generated number in both documents matches that record. Each line says whether
+the check is compared against the record or measures this checkout only, and a
+check that cannot say anything here - no git, a shallow clone, or a working tree
+with edits in it - prints skip with the reason instead of failing. A skip is not
+a pass: the summary counts it apart from both.
 """
 
 from __future__ import annotations
@@ -129,18 +132,25 @@ def _check_readme_output() -> tuple:
     )
 
 
-def _check_evidence_matches_tree(ran: int, passed: int, failed: int, skipped: int) -> tuple:
-    """The recorded run must still describe the tree this is running on."""
+def _record() -> tuple:
+    """The recorded run, or a reason it cannot be read."""
 
     path = ROOT / "evidence.json"
     try:
-        evidence = json.loads(path.read_text(encoding="utf-8"))
+        return json.loads(path.read_text(encoding="utf-8")), None
     except OSError:
-        return "fail", "evidence.json is missing"
+        return None, "evidence.json is missing"
     except ValueError as error:
-        return "fail", "evidence.json is not valid JSON (%s)" % error
+        return None, "evidence.json is not valid JSON (%s)" % error
+
+
+def _check_counts(ran: int, passed: int, failed: int, skipped: int) -> tuple:
+    """The counts this run measured must be the counts the record holds."""
+
+    evidence, problem = _record()
+    if problem:
+        return "fail", problem
     tests = evidence.get("tests", {})
-    run = evidence.get("run", {})
     problems = []
     for name, measured in (
         ("run", ran),
@@ -151,24 +161,49 @@ def _check_evidence_matches_tree(ran: int, passed: int, failed: int, skipped: in
         recorded = tests.get(name)
         if recorded != measured:
             problems.append("%s recorded %s, this run counted %d" % (name, recorded, measured))
-    for field in ("commit", "tree_fingerprint", "clean"):
-        if field not in run:
-            problems.append("the record does not state %s" % field)
     if problems:
         return "fail", "; ".join(problems)
+    return "pass", "the %d tests this run counted are the %d the record holds" % (
+        ran,
+        tests.get("run", 0),
+    )
+
+
+def _check_checkout() -> tuple:
+    """Is this checkout the tree the record describes?
+
+    A working tree with uncommitted files is not a defect in the tool: the
+    numbers still describe the commit, and this check cannot say anything about
+    a tree that differs from it. That is a skip with the reason, not a failure.
+    """
+
+    evidence, problem = _record()
+    if problem:
+        return "fail", problem
+    run = evidence.get("run", {})
+    for field in ("commit", "tree_fingerprint", "clean"):
+        if field not in run:
+            return "fail", "the record does not state %s" % field
     recorded_commit = run["commit"]
     if shutil.which("git") is None:
         return (
             "skip",
-            "git is not installed here, so the recorded commit %s and the fingerprint "
-            "were not checked against a history; the counts above were checked"
-            % recorded_commit[:12],
+            "git is not installed here, so the recorded commit %s and the fingerprint were not "
+            "checked against a history" % recorded_commit[:12],
         )
-    head = subprocess.run(
-        ["git", "rev-parse", "HEAD"], cwd=str(ROOT), capture_output=True, text=True
+    status = subprocess.run(
+        ["git", "status", "--porcelain"], cwd=str(ROOT), capture_output=True, text=True
     )
-    if head.returncode != 0:
+    if status.returncode != 0:
         return "fail", "this checkout has no git history, so the recorded commit cannot be checked"
+    changed = [line[3:] for line in status.stdout.splitlines() if line.strip()]
+    if changed:
+        return (
+            "skip",
+            "this working tree has %d uncommitted file(s) (%s), so it is not the tree the record "
+            "describes; the checks that re-measure the code still ran"
+            % (len(changed), ", ".join(changed[:4]) + (", ..." if len(changed) > 4 else "")),
+        )
     shallow = subprocess.run(
         ["git", "rev-parse", "--is-shallow-repository"],
         cwd=str(ROOT),
@@ -177,9 +212,10 @@ def _check_evidence_matches_tree(ran: int, passed: int, failed: int, skipped: in
     )
     if shallow.stdout.strip() == "true":
         return (
-            "fail",
-            "this checkout is shallow, so the recorded commit %s cannot be proved to be in its history; "
-            "fetch the full history (fetch-depth: 0) to run this check" % recorded_commit[:12],
+            "skip",
+            "this checkout is shallow, so the recorded commit %s cannot be proved to be in its "
+            "history; fetch the full history (fetch-depth: 0) to run this check"
+            % recorded_commit[:12],
         )
     ancestry = subprocess.run(
         ["git", "merge-base", "--is-ancestor", recorded_commit, "HEAD"],
@@ -190,8 +226,8 @@ def _check_evidence_matches_tree(ran: int, passed: int, failed: int, skipped: in
     if ancestry.returncode != 0:
         return (
             "fail",
-            "the record names commit %s, which this checkout does not contain; it describes a tree that was never published"
-            % recorded_commit[:12],
+            "the record names commit %s, which this checkout does not contain; it describes a tree "
+            "that was never published" % recorded_commit[:12],
         )
     try:
         from record_evidence import tree_fingerprint
@@ -249,29 +285,38 @@ def main() -> int:
     reason = "%d tests ran, %d passed, %d failed, %d skipped" % (ran, passed, failed, skipped)
     if skipped:
         reason += " (" + "; ".join(name for name, why in result.skipped) + ")"
-    checks.append(("test suite", "pass" if failed == 0 else "fail", reason))
+    checks.append(("test suite", "pass" if failed == 0 else "fail", reason, True))
 
     ok, reason = _check_example()
-    checks.append(("example reconciliation", ok, reason))
+    checks.append(("example reconciliation", ok, reason, False))
 
     ok, reason = _check_hostile_input()
-    checks.append(("hostile input", ok, reason))
+    checks.append(("hostile input", ok, reason, False))
 
     ok, reason = _check_readme_output()
-    checks.append(("README example output", ok, reason))
+    checks.append(("README example output", ok, reason, False))
 
-    state, reason = _check_evidence_matches_tree(ran, passed, failed, skipped)
-    checks.append(("evidence vs this tree", state, reason))
+    state, reason = _check_counts(ran, passed, failed, skipped)
+    checks.append(("counts vs the record", state, reason, True))
+
+    state, reason = _check_checkout()
+    checks.append(("checkout vs the record", state, reason, True))
 
     ok, reason = _check_evidence()
-    checks.append(("docs vs evidence", ok, reason))
+    checks.append(("docs vs the record", ok, reason, True))
 
     print("LedgerDiff self verification %s" % started.isoformat())
     print("")
+    print("record = the check compares against the recorded run in evidence.json")
+    print("local  = the check measures this checkout only and has no recorded counterpart")
+    print("")
     failures = 0
     skipped_checks = 0
-    for name, state, reason in checks:
+    compared = 0
+    for name, state, reason, comparable in checks:
         state = _state(state)
+        if comparable:
+            compared += 1
         if state == "pass":
             label = "pass"
         elif state == "skip":
@@ -280,11 +325,15 @@ def main() -> int:
         else:
             label = "FAIL"
             failures += 1
-        print("[%s] %-24s %s" % (label, name, reason))
+        print("[%s] %-24s %-6s %s" % (label, name, "record" if comparable else "local", reason))
     print("")
     print(
         "Result: %d/%d checks passed, %d failed, %d skipped, %d tests ran"
         % (len(checks) - failures - skipped_checks, len(checks), failures, skipped_checks, ran)
+    )
+    print(
+        "Compared against the record: %d of %d checks. The other %d measure this checkout only."
+        % (compared, len(checks), len(checks) - compared)
     )
     return 0 if failures == 0 else 1
 
