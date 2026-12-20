@@ -26,7 +26,7 @@ from .findings import (
     _field_order_findings,
     _problem_message,
 )
-from .model import format_decimal, normalize_header
+from .model import canonical_decimal, format_decimal, normalize_header
 from .records import (
     Prepared,
     Record,
@@ -97,12 +97,36 @@ class MatchConfig:
     balance_check: bool = True
     compare_all: bool = False
     date_order: str = "auto"
+    double_post_hint: bool = False
+
+@dataclass
+class KeyDecision:
+    """What the reconciliation decided about one key group.
+
+    The text report, the JSON report and ``--explain-key`` all read this, so
+    there is one decision with three views instead of two computations that can
+    disagree.
+    """
+
+    account: Optional[str]
+    key_text: str
+    pairs: List[Tuple[Record, Record]] = field(default_factory=list)
+    identical_pairs: int = 0
+    left_only: List[Record] = field(default_factory=list)
+    right_only: List[Record] = field(default_factory=list)
+    notes: List[Tuple[str, str]] = field(default_factory=list)
+
+    @property
+    def matched(self) -> int:
+        return len(self.pairs)
+
 
 @dataclass
 class MatchResult:
     matched: int = 0
     findings: List[Finding] = field(default_factory=list)
     stats: Dict[str, int] = field(default_factory=dict)
+    decisions: List[KeyDecision] = field(default_factory=list)
     compared_columns: List[str] = field(default_factory=list)
     compared_keys: List[str] = field(default_factory=list)
     ignored_columns: List[str] = field(default_factory=list)
@@ -354,6 +378,81 @@ def _assign(
         notes,
     )
 
+def _double_post_findings(
+    clean_left: Sequence[Record],
+    clean_right: Sequence[Record],
+    pairs: Sequence[Tuple[Record, Record]],
+    unpaired_left: Sequence[Record],
+    unpaired_right: Sequence[Record],
+) -> List[Finding]:
+    """Flag a row that repeats another row's amount and date under a new key.
+
+    The rule is narrow on purpose. One side must carry exactly one more copy of
+    an amount-and-day pair than the other, that extra copy's key must be absent
+    on the other side, the amount must not be zero and the date must be known.
+    Two identical charges are common, so anything wider stays silent: this is a
+    hint about a second posting, not a verdict.
+    """
+
+    paired_ids = {"a": {id(pair[0]) for pair in pairs}, "b": {id(pair[1]) for pair in pairs}}
+    unpaired_ids = {
+        "a": {id(record) for record in unpaired_left},
+        "b": {id(record) for record in unpaired_right},
+    }
+    buckets: Dict[Tuple[object, str, str], Dict[str, List[Record]]] = {}
+    for side, records in (("a", clean_left), ("b", clean_right)):
+        for record in records:
+            if record.amount is None or record.amount == 0:
+                continue
+            if record.moment is None:
+                continue
+            day = record.moment.utc_day()
+            if day is None:
+                continue
+            bucket = buckets.setdefault(
+                (record.account, canonical_decimal(record.amount), day.isoformat()),
+                {"a": [], "b": []},
+            )
+            bucket[side].append(record)
+
+    findings: List[Finding] = []
+    for (account, amount, day), sides in buckets.items():
+        for side, other in (("a", "b"), ("b", "a")):
+            rows, other_rows = sides[side], sides[other]
+            if len(rows) - len(other_rows) != 1:
+                continue
+            extra = [record for record in rows if id(record) in unpaired_ids[side]]
+            twins = [record for record in rows if id(record) in paired_ids[side]]
+            if len(extra) != 1 or len(twins) != 1:
+                continue
+            candidate, twin = extra[0], twins[0]
+            if candidate.key_text in {"|".join(record.key) for record in other_rows}:
+                continue
+            findings.append(
+                Finding(
+                    code="possible_double_post",
+                    severity="note",
+                    key=candidate.key_text,
+                    message=(
+                        "this row repeats the amount and date of key %r on the same side "
+                        "under a different key; a second posting is the likely explanation"
+                        % twin.key_text
+                    ),
+                    line_a=candidate.line if side == "a" else None,
+                    line_b=candidate.line if side == "b" else None,
+                    detail={
+                        "amount": format_decimal(candidate.amount),
+                        "date": day,
+                        "account": account or "",
+                        "key_paired": twin.key_text,
+                        "line_paired": str(twin.line),
+                        "side": side,
+                    },
+                )
+            )
+    return findings
+
+
 def match(left: Prepared, right: Prepared, config: MatchConfig) -> MatchResult:
     """Reconcile two prepared tables."""
 
@@ -403,6 +502,10 @@ def match(left: Prepared, right: Prepared, config: MatchConfig) -> MatchResult:
     for record in clean_right:
         groups_right.setdefault((record.account, record.key), []).append(record)
 
+    all_pairs: List[Tuple[Record, Record]] = []
+    all_unpaired_left: List[Record] = []
+    all_unpaired_right: List[Record] = []
+
     all_keys = list(groups_left.keys())
     for key in groups_right:
         if key not in groups_left:
@@ -415,6 +518,8 @@ def match(left: Prepared, right: Prepared, config: MatchConfig) -> MatchResult:
         account = key[0]
         if account in missing:
             continue
+
+        decision = KeyDecision(account=account, key_text=key_text)
 
         buckets_left: Dict[object, List[Record]] = {}
         buckets_right: Dict[object, List[Record]] = {}
@@ -431,6 +536,9 @@ def match(left: Prepared, right: Prepared, config: MatchConfig) -> MatchResult:
             for index in range(paired):
                 paired_left.add(id(rows[index]))
                 paired_right.add(id(other[index]))
+                all_pairs.append((rows[index], other[index]))
+                decision.pairs.append((rows[index], other[index]))
+                decision.identical_pairs += 1
                 result.matched += 1
                 stats["identical_pairs"] += 1
                 for finding in _classify(
@@ -486,12 +594,15 @@ def match(left: Prepared, right: Prepared, config: MatchConfig) -> MatchResult:
             remaining_left, remaining_right, config
         )
         for code, message in notes:
+            decision.notes.append((code, message))
             result.findings.append(
                 Finding(code=code, severity="note", key=key_text, message=message)
             )
             stats[code] += 1
 
         for left_record, right_record in pairs:
+            all_pairs.append((left_record, right_record))
+            decision.pairs.append((left_record, right_record))
             result.matched += 1
             stats["paired"] += 1
             for finding in _classify(
@@ -505,7 +616,12 @@ def match(left: Prepared, right: Prepared, config: MatchConfig) -> MatchResult:
                 result.findings.append(finding)
                 stats[finding.code] += 1
 
+        decision.left_only.extend(unpaired_left)
+        decision.right_only.extend(unpaired_right)
+        result.decisions.append(decision)
+
         for record in unpaired_left:
+            all_unpaired_left.append(record)
             result.findings.append(
                 Finding(
                     code="only_in_a",
@@ -518,6 +634,7 @@ def match(left: Prepared, right: Prepared, config: MatchConfig) -> MatchResult:
             )
             stats["only_in_a"] += 1
         for record in unpaired_right:
+            all_unpaired_right.append(record)
             result.findings.append(
                 Finding(
                     code="only_in_b",
@@ -530,6 +647,13 @@ def match(left: Prepared, right: Prepared, config: MatchConfig) -> MatchResult:
             )
             stats["only_in_b"] += 1
 
+    if config.double_post_hint:
+        for finding in _double_post_findings(
+            clean_left, clean_right, all_pairs, all_unpaired_left, all_unpaired_right
+        ):
+            result.findings.append(finding)
+            stats[finding.code] += 1
+
     if config.balance_check:
         for finding in _balance_findings(left, right, config, skip=missing):
             result.findings.append(finding)
@@ -538,55 +662,99 @@ def match(left: Prepared, right: Prepared, config: MatchConfig) -> MatchResult:
     result.stats = dict(stats)
     return result
 
+def explain_decision(
+    result: MatchResult, key_value: str, config: Optional[MatchConfig] = None
+) -> List[str]:
+    """Render the decision the run already made about one key.
+
+    This is a view of the same computation the report describes: nothing is
+    re-paired here, so the explanation cannot disagree with the verdict.
+    """
+
+    chosen = [
+        decision
+        for decision in result.decisions
+        if decision.key_text == key_value or (decision.account or "") == key_value
+    ]
+    if not chosen:
+        return []
+
+    lines: List[str] = []
+    for decision in chosen:
+        header = "key: %s" % decision.key_text
+        if decision.account:
+            header += "  account: %s" % decision.account
+        lines.append(header)
+        lines.append(
+            "rows: %d paired, %d only in a, %d only in b"
+            % (decision.matched, len(decision.left_only), len(decision.right_only))
+        )
+        lines.append("")
+
+        pairs_by_left = {id(left): right for left, right in decision.pairs}
+        pairs_by_right = {id(right): left for left, right in decision.pairs}
+        for label, side in (("a", "left"), ("b", "right")):
+            rows = (
+                [left for left, _right in decision.pairs]
+                + decision.left_only
+                if side == "left"
+                else [right for _left, right in decision.pairs] + decision.right_only
+            )
+            lines.append("%s rows:" % label)
+            for record in rows:
+                if side == "left":
+                    partner = pairs_by_left.get(id(record))
+                else:
+                    partner = pairs_by_right.get(id(record))
+                if partner is None:
+                    state = "unpaired"
+                else:
+                    state = "paired with %s line %d" % (
+                        "b" if side == "left" else "a",
+                        partner.line,
+                    )
+                lines.append(
+                    "  line %-4d amount=%-18s date=%-24s file=%s  %s"
+                    % (
+                        record.line,
+                        format_decimal(record.amount) or "-",
+                        record.moment.describe() if record.moment else "-",
+                        (record.source or "").rsplit("/", 1)[-1] or "-",
+                        state,
+                    )
+                )
+            if not rows:
+                lines.append("  none")
+            lines.append("")
+
+        if decision.pairs:
+            lines.append("chosen pairing:")
+            for left_record, right_record in decision.pairs:
+                if config is not None:
+                    cost = _pair_cost(left_record, right_record, config)
+                    lines.append(
+                        "  a%-4d <-> b%-4d  cost %s"
+                        % (
+                            left_record.line,
+                            right_record.line,
+                            " ".join(str(part) for part in cost),
+                        )
+                    )
+                else:
+                    lines.append(
+                        "  a%-4d <-> b%-4d" % (left_record.line, right_record.line)
+                    )
+            lines.append("")
+        for code, message in decision.notes:
+            lines.append("%s: %s" % (code, message))
+    return lines
+
+
 def explain_key(
     left: Prepared, right: Prepared, config: MatchConfig, key_value: str
 ) -> List[str]:
-    """Show how one key was paired: the rows, the costs and every best pairing."""
+    """Explain one key by running the reconciliation and reading its decision."""
 
-    def matches(record: Record) -> bool:
-        return "|".join(record.key) == key_value or record.account == key_value
+    return explain_decision(match(left, right, config), key_value, config)
 
-    left_rows = [record for record in left.records if matches(record)]
-    right_rows = [record for record in right.records if matches(record)]
-    if not left_rows and not right_rows:
-        return []
 
-    lines = ["key: %s" % key_value, ""]
-    for label, rows in (("a", left_rows), ("b", right_rows)):
-        lines.append("%s rows:" % label)
-        for record in rows:
-            lines.append(
-                "  line %-4d amount=%-16s date=%s"
-                % (
-                    record.line,
-                    format_decimal(record.amount) or "-",
-                    record.moment.describe() if record.moment else "-",
-                )
-            )
-        if not rows:
-            lines.append("  none")
-        lines.append("")
-
-    if left_rows and right_rows:
-        lines.append("pair costs (weighted, amount, date, ratio, days):")
-        for left_record in left_rows:
-            for right_record in right_rows:
-                cost = _pair_cost(left_record, right_record, config)
-                lines.append(
-                    "  a%-4d b%-4d %s"
-                    % (left_record.line, right_record.line, " ".join(str(part) for part in cost))
-                )
-        lines.append("")
-        pairs, unpaired_left, unpaired_right, notes = _assign(left_rows, right_rows, config)
-        lines.append("chosen pairing:")
-        for left_record, right_record in pairs:
-            lines.append("  a%-4d b%-4d" % (left_record.line, right_record.line))
-        for record in unpaired_left:
-            lines.append("  a%-4d unpaired" % record.line)
-        for record in unpaired_right:
-            lines.append("  b%-4d unpaired" % record.line)
-        for code, message in notes:
-            lines.append("%s: %s" % (code, message))
-    else:
-        lines.append("one side has no row for this key, so there is nothing to pair")
-    return lines

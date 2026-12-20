@@ -118,6 +118,29 @@ class DateComparison:
     day_delta: Optional[int] = None
 
 
+def _checked_offset(
+    raw: str, text: Optional[str]
+) -> Tuple[Optional[timezone], Optional[ParsedDate]]:
+    """Build the zone for one cell, or the parsed date that says why it cannot.
+
+    Every format that carries a UTC offset goes through here, so an impossible
+    offset is an unreadable date in all of them and never an uncaught error.
+    """
+
+    try:
+        return _offset(text), None
+    except ValueError:
+        return None, ParsedDate(
+            raw,
+            repairs=[
+                Repair(
+                    "invalid_offset",
+                    "%r carries a UTC offset outside -23:59 to +23:59" % raw,
+                )
+            ],
+        )
+
+
 def _offset(text: Optional[str]) -> Optional[timezone]:
     if not text:
         return None
@@ -194,18 +217,9 @@ def parse_date(text: str, order: Optional[DateOrder] = None) -> ParsedDate:
         year, month, day, hour, minute = (int(match.group(i)) for i in range(1, 6))
         second = int(match.group(6) or 0)
         micro = int((match.group(7) or "0").ljust(6, "0")[:6])
-        try:
-            zone = _offset(match.group(8))
-        except ValueError:
-            return ParsedDate(
-                raw,
-                repairs=[
-                    Repair(
-                        "invalid_offset",
-                        "%r carries a UTC offset outside -23:59 to +23:59" % raw,
-                    )
-                ],
-            )
+        zone, rejected = _checked_offset(raw, match.group(8))
+        if rejected is not None:
+            return rejected
         try:
             moment = datetime(year, month, day, hour, minute, second, micro, tzinfo=zone)
         except ValueError:
@@ -230,7 +244,9 @@ def parse_date(text: str, order: Optional[DateOrder] = None) -> ParsedDate:
         hour = int(match.group(5) or 0)
         minute = int(match.group(6) or 0)
         second_value = int(match.group(7) or 0)
-        zone = _offset(match.group(8))
+        zone, rejected = _checked_offset(raw, match.group(8))
+        if rejected is not None:
+            return rejected
         if first > 12 and second > 12:
             return ParsedDate(
                 raw,

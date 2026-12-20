@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 from decimal import Decimal, InvalidOperation
@@ -108,6 +109,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="extra columns compared verbatim, separated by commas",
     )
     parser.add_argument(
+        "--double-post-hint",
+        action="store_true",
+        help="add an uncertain hint when an extra row repeats another row's amount and date",
+    )
+    parser.add_argument(
         "--compare-all",
         action="store_true",
         help="compare every column that is not the key, the amount or the date",
@@ -156,9 +162,41 @@ def build_parser() -> argparse.ArgumentParser:
         help="force the thousands separator instead of detecting it per file",
     )
     parser.add_argument(
+        "--decimal-separator-a",
+        choices=(".", ","),
+        default=None,
+        help="force the decimal separator for the first ledger only",
+    )
+    parser.add_argument(
+        "--decimal-separator-b",
+        choices=(".", ","),
+        default=None,
+        help="force the decimal separator for the second ledger only",
+    )
+    parser.add_argument(
+        "--thousands-separator-a",
+        default=None,
+        help="force the thousands separator for the first ledger only",
+    )
+    parser.add_argument(
+        "--thousands-separator-b",
+        default=None,
+        help="force the thousands separator for the second ledger only",
+    )
+    parser.add_argument(
         "--delimiter",
         default=None,
         help="force the CSV delimiter for both files (comma, semicolon, tab, pipe)",
+    )
+    parser.add_argument(
+        "--config-file",
+        default=None,
+        help="read settings from a JSON file; flags given on the command line win",
+    )
+    parser.add_argument(
+        "--write-config",
+        default=None,
+        help="write the settings this run used to a JSON file, for the next run",
     )
     parser.add_argument(
         "--max-bytes",
@@ -205,6 +243,112 @@ def build_parser() -> argparse.ArgumentParser:
         version="ledgerdiff %s" % __version__,
     )
     return parser
+
+
+CONFIG_OPTIONS = {
+    "key": ("--key", "key"),
+    "amount": ("--amount", "amount"),
+    "date": ("--date", "date"),
+    "compare": ("--compare", "compare"),
+    "compare_all": ("--compare-all", "compare_all"),
+    "tolerance": ("--tolerance", "tolerance"),
+    "rel_tolerance": ("--rel-tolerance", "rel_tolerance"),
+    "rel_cap": ("--rel-cap", "rel_cap"),
+    "tolerance_exclusive": ("--tolerance-exclusive", "tolerance_exclusive"),
+    "date_granularity": ("--date-granularity", "date_granularity"),
+    "date_order": ("--date-order", "date_order"),
+    "decimal_separator": ("--decimal-separator", "decimal_separator"),
+    "thousands_separator": ("--thousands-separator", "thousands_separator"),
+    "delimiter": ("--delimiter", "delimiter"),
+    "account_column": ("--account-column", "account_column"),
+    "max_findings": ("--max-findings", "max_findings"),
+    "max_bytes": ("--max-bytes", "max_bytes"),
+    "max_rows": ("--max-rows", "max_rows"),
+}
+
+
+def _provided_flags(argv: Sequence[str]) -> set:
+    """Option names the user typed, so a config file cannot override them."""
+
+    provided = set()
+    for token in argv:
+        if token.startswith("--"):
+            provided.add(token.split("=", 1)[0])
+    return provided
+
+
+def _apply_config_file(args: argparse.Namespace, argv: Sequence[str]) -> None:
+    """Fill unset options from a JSON settings file."""
+
+    if not args.config_file:
+        return
+    path = Path(args.config_file)
+    try:
+        raw = path.read_text(encoding="utf-8")
+    except OSError as error:
+        raise UsageError("--config-file %s: cannot be read (%s)" % (path, error.strerror))
+    try:
+        settings = json.loads(raw)
+    except ValueError as error:
+        raise UsageError("--config-file %s: not valid JSON (%s)" % (path, error))
+    if not isinstance(settings, dict):
+        raise UsageError("--config-file %s: the top level must be an object" % path)
+    unknown = sorted(set(settings) - set(CONFIG_OPTIONS))
+    if unknown:
+        raise UsageError(
+            "--config-file %s: unknown setting(s): %s; known settings: %s"
+            % (path, ", ".join(unknown), ", ".join(sorted(CONFIG_OPTIONS)))
+        )
+    provided = _provided_flags(argv)
+    for name, value in settings.items():
+        flag, destination = CONFIG_OPTIONS[name]
+        if flag in provided:
+            continue
+        if isinstance(value, (list, tuple)):
+            if not all(isinstance(item, str) for item in value):
+                raise UsageError(
+                    "--config-file %s: %r must be a list of strings" % (path, name)
+                )
+            value = ",".join(value)
+        if value is None:
+            setattr(args, destination, None)
+            continue
+        if isinstance(value, bool):
+            setattr(args, destination, value)
+            continue
+        if not isinstance(value, (str, int, float)):
+            raise UsageError(
+                "--config-file %s: %r must be a string, number or true/false" % (path, name)
+            )
+        if destination in ("max_findings", "max_bytes", "max_rows"):
+            try:
+                value = int(value)
+            except (TypeError, ValueError):
+                raise UsageError("--config-file %s: %r must be a whole number" % (path, name))
+            setattr(args, destination, value)
+            continue
+        setattr(args, destination, str(value))
+
+
+def _write_settings(path: Path, settings: dict) -> None:
+    """Write the settings file a repeat run can read back."""
+
+    try:
+        path.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
+    except OSError as error:
+        raise OutputError("--write-config %s: %s" % (path, error))
+
+
+def _config_snapshot(args: argparse.Namespace) -> dict:
+    """The settings a repeat run needs, in the shape --config-file reads."""
+
+    snapshot = {}
+    for name, (_flag, destination) in CONFIG_OPTIONS.items():
+        value = getattr(args, destination)
+        if name in ("key", "compare") and isinstance(value, str):
+            value = [part.strip() for part in value.split(",") if part.strip()]
+        snapshot[name] = value
+    return snapshot
 
 
 def _config_from_args(args: argparse.Namespace) -> MatchConfig:
@@ -258,6 +402,7 @@ def _config_from_args(args: argparse.Namespace) -> MatchConfig:
         account_column=args.account_column,
         balance_check=not args.no_balance_check,
         compare_all=args.compare_all,
+        double_post_hint=args.double_post_hint,
         date_order=args.date_order,
     )
 
@@ -290,14 +435,28 @@ def _write(text: str) -> None:
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
 
     try:
+        _apply_config_file(args, raw_argv)
         config = _config_from_args(args)
         if args.max_findings < 0:
             raise UsageError("--max-findings cannot be negative")
         if args.max_bytes <= 0 or args.max_rows <= 0:
             raise UsageError("--max-bytes and --max-rows must be positive")
         delimiter = _delimiter_option(args.delimiter)
+        decimal_a = args.decimal_separator_a or args.decimal_separator
+        decimal_b = args.decimal_separator_b or args.decimal_separator
+        thousands_a = (
+            args.thousands_separator_a
+            if args.thousands_separator_a is not None
+            else args.thousands_separator
+        )
+        thousands_b = (
+            args.thousands_separator_b
+            if args.thousands_separator_b is not None
+            else args.thousands_separator
+        )
         left_path = Path(args.left)
         right_path = Path(args.right)
         left_is_dir = left_path.is_dir()
@@ -315,8 +474,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 args.left,
                 "a",
                 config,
-                decimal_separator=args.decimal_separator,
-                thousands_separator=args.thousands_separator,
+                decimal_separator=decimal_a,
+                thousands_separator=thousands_a,
                 delimiter=delimiter,
                 encoding=args.encoding,
                 max_bytes=args.max_bytes,
@@ -326,8 +485,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 args.right,
                 "b",
                 config,
-                decimal_separator=args.decimal_separator,
-                thousands_separator=args.thousands_separator,
+                decimal_separator=decimal_b,
+                thousands_separator=thousands_b,
                 delimiter=delimiter,
                 encoding=args.encoding,
                 max_bytes=args.max_bytes,
@@ -344,8 +503,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 ),
                 "a",
                 config,
-                decimal_separator=args.decimal_separator,
-                thousands_separator=args.thousands_separator,
+                decimal_separator=decimal_a,
+                thousands_separator=thousands_a,
             )
             right = prepare_table(
                 read_table(
@@ -357,8 +516,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 ),
                 "b",
                 config,
-                decimal_separator=args.decimal_separator,
-                thousands_separator=args.thousands_separator,
+                decimal_separator=decimal_b,
+                thousands_separator=thousands_b,
             )
         if args.explain_key:
             lines = explain_key(left, right, config, args.explain_key)
@@ -398,6 +557,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     except OSError as error:
         sys.stderr.write("ledgerdiff: %s\n" % error)
         return EXIT_INPUT
+
+    if args.write_config:
+        _write_settings(Path(args.write_config), _config_snapshot(args))
 
     return exit_code_for(result)
 

@@ -4,8 +4,18 @@ from __future__ import annotations
 
 import unicodedata
 from dataclasses import dataclass, field
-from decimal import Decimal
+from decimal import Context, Decimal, ROUND_HALF_UP, setcontext
 from typing import Dict, List, Optional
+
+# One arithmetic policy for the whole tool. The parser accepts amounts below
+# 1e30 with up to 30 decimal places, and an account total over a million rows
+# adds six more digits, so 80 significant digits covers every sum, delta and
+# tolerance product exactly. Rounding is only ever reached beyond that domain,
+# and it is half-up rather than the decimal module's default half-even, so a
+# figure a person can check by hand comes out the way they would compute it.
+DECIMAL_PRECISION = 80
+DECIMAL_CONTEXT = Context(prec=DECIMAL_PRECISION, rounding=ROUND_HALF_UP)
+setcontext(DECIMAL_CONTEXT)
 
 
 class LedgerDiffError(Exception):
@@ -64,11 +74,21 @@ def format_decimal(value: Optional[Decimal]) -> str:
 
 
 def canonical_decimal(value: Optional[Decimal]) -> str:
-    """Render a Decimal in a form that ignores trailing zeros."""
+    """Render a Decimal in a form that ignores trailing zeros.
+
+    Trailing zeros are stripped from the digits themselves rather than through
+    ``normalize()``, which rounds to the active context precision and would let
+    two different amounts share a fingerprint.
+    """
 
     if value is None:
         return ""
-    return format(value.normalize(), "f")
+    text = format(value, "f")
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    if text in ("", "-0"):
+        return "0"
+    return text
 
 
 @dataclass

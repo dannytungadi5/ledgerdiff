@@ -133,8 +133,31 @@ class _Scanner:
         self.nul = 0
 
     def run(self) -> "_Scanner":
+        self._scan()
+        return self._finish()
+
+    def feed(self, chunk: str) -> None:
+        """Append a decoded chunk and scan everything available.
+
+        The consumed prefix is dropped, so the text held at any moment is the
+        unread part of the current row plus the chunk being scanned, not the
+        whole file.
+        """
+
+        if self.index:
+            self.text = self.text[self.index :]
+            self.index = 0
+            self.length = len(self.text)
+        if chunk:
+            self.text += chunk
+            self.length = len(self.text)
+        self._scan()
+
+    def _scan(self) -> None:
         while self.index < self.length:
             self._step()
+
+    def _finish(self) -> "_Scanner":
         if self.in_quotes:
             self.repairs.append(
                 Repair(
@@ -332,6 +355,8 @@ def _resplit_mixed_row(
     return None
 
 
+PROBE_BYTES = 256 * 1024
+CHUNK_BYTES = 1024 * 1024
 MAX_BYTES = 64 * 1024 * 1024
 MAX_ROWS = 1000000
 MAX_FIELD_BYTES = 1024 * 1024
@@ -345,7 +370,13 @@ def read_table(
     max_rows: int = MAX_ROWS,
     max_field_bytes: int = MAX_FIELD_BYTES,
 ) -> Table:
-    """Read one ledger file, repairing what can be repaired."""
+    """Read one ledger file, repairing what can be repaired.
+
+    The file is decoded and scanned in chunks, so the text held at any moment is
+    one chunk plus the part of the current row still being read, not the whole
+    file. The delimiter and the encoding are decided from the first chunk, and
+    the row and field limits are enforced while scanning.
+    """
 
     file_path = Path(path)
     if not file_path.exists():
@@ -363,50 +394,105 @@ def read_table(
             "%s: %d bytes is above the %d byte limit; raise it with --max-bytes"
             % (path, size, max_bytes)
         )
-    try:
-        with file_path.open("rb") as handle:
-            raw = handle.read(max_bytes + 1)
-    except OSError as error:
-        raise InputError("%s: cannot be read (%s)" % (path, error.strerror))
-    if len(raw) > max_bytes:
-        raise InputError(
-            "%s: more than the %d byte limit; raise it with --max-bytes"
-            % (path, max_bytes)
-        )
-
-    if not raw.strip():
+    if size == 0:
         raise InputError("%s: file is empty" % path)
 
-    if encoding:
+    file_repairs: List[Repair] = []
+    try:
+        handle = file_path.open("rb")
+    except OSError as error:
+        raise InputError("%s: cannot be read (%s)" % (path, error.strerror))
+
+    with handle:
         try:
-            text = raw.decode(encoding)
+            first = handle.read(PROBE_BYTES)
+        except OSError as error:
+            raise InputError("%s: cannot be read (%s)" % (path, error.strerror))
+        if not first.strip():
+            raise InputError("%s: file is empty" % path)
+
+        if encoding:
+            try:
+                decoder = codecs.getincrementaldecoder(encoding)()
+                text = decoder.decode(first)
+            except (LookupError, UnicodeDecodeError) as error:
+                raise InputError("%s: cannot decode as %s (%s)" % (path, encoding, error))
             used_encoding = encoding
-            file_repairs: List[Repair] = []
-        except (LookupError, UnicodeDecodeError) as error:
-            raise InputError("%s: cannot decode as %s (%s)" % (path, encoding, error))
-    else:
-        text, used_encoding, file_repairs = _decode(raw, path)
+        else:
+            try:
+                decoder = codecs.getincrementaldecoder("utf-8-sig")()
+                text = decoder.decode(first)
+                used_encoding = "utf-8"
+                if first.startswith(codecs.BOM_UTF8):
+                    file_repairs.append(Repair("bom", "stripped a UTF-8 byte order mark"))
+            except UnicodeDecodeError:
+                try:
+                    decoder = codecs.getincrementaldecoder("cp1252")()
+                    text = decoder.decode(first)
+                    used_encoding = "cp1252"
+                    file_repairs.append(
+                        Repair("encoding_cp1252", "file is not valid UTF-8; decoded as cp1252")
+                    )
+                except UnicodeDecodeError:
+                    decoder = codecs.getincrementaldecoder("utf-8")("replace")
+                    text = decoder.decode(first)
+                    used_encoding = "utf-8"
+                    file_repairs.append(
+                        Repair("encoding_replaced", "invalid byte sequences were replaced")
+                    )
+        text = text.replace("\ufeff", "")
 
-    detected = delimiter
-    mixed = False
-    if detected is None:
-        detected, mixed = detect_delimiter(text)
-    if mixed:
-        file_repairs.append(
-            Repair(
-                "mixed_delimiters",
-                "more than one delimiter splits this file consistently; "
-                "read it as %s delimited" % delimiter_name(detected),
+        detected = delimiter
+        mixed = False
+        if detected is None:
+            detected, mixed = detect_delimiter(text)
+        if mixed:
+            file_repairs.append(
+                Repair(
+                    "mixed_delimiters",
+                    "more than one delimiter splits this file consistently; "
+                    "read it as %s delimited" % delimiter_name(detected),
+                )
             )
-        )
 
-    scanner = _Scanner(
-        text,
-        detected,
-        max_rows=max_rows,
-        max_field_bytes=max_field_bytes,
-        path=path,
-    ).run()
+        scanner = _Scanner(
+            "",
+            detected,
+            max_rows=max_rows,
+            max_field_bytes=max_field_bytes,
+            path=path,
+        )
+        scanner.feed(text)
+        total = len(first)
+        while True:
+            try:
+                chunk = handle.read(CHUNK_BYTES)
+            except OSError as error:
+                raise InputError("%s: cannot be read (%s)" % (path, error.strerror))
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > max_bytes:
+                raise InputError(
+                    "%s: more than the %d byte limit; raise it with --max-bytes"
+                    % (path, max_bytes)
+                )
+            try:
+                scanner.feed(decoder.decode(chunk))
+            except UnicodeDecodeError as error:
+                raise InputError(
+                    "%s: bytes near offset %d are not valid %s (%s)"
+                    % (path, total - len(chunk) + error.start, used_encoding, error.reason)
+                )
+        try:
+            scanner.feed(decoder.decode(b"", True))
+        except UnicodeDecodeError as error:
+            raise InputError(
+                "%s: the file ends inside a %s character (%s)"
+                % (path, used_encoding, error.reason)
+            )
+
+    scanner._finish()
     if scanner.crlf:
         file_repairs.append(
             Repair("crlf", "%d line ending(s) used CRLF" % scanner.crlf)
