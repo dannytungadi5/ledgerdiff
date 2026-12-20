@@ -127,12 +127,57 @@ def _finding_lines(findings: Sequence[Finding], marker: str, indent: str = "  ")
         where = _where(finding)
         detail = _detail_text(finding)
         head = "%s%2d. %-26s key=%s" % (indent, index, finding.code, _safe(finding.key) or "<none>")
+        if finding.decision_id:
+            head += "  decision=%s" % finding.decision_id
+        elif finding.decision_ids:
+            head += "  decisions=%s" % ",".join(finding.decision_ids)
         if where:
             head += "  (%s)" % where
         lines.append(head)
         lines.append("%s    %s" % (indent, _safe(finding.message)))
         if detail:
             lines.append("%s    %s" % (indent, detail))
+    return lines
+
+
+def _decision_lines(decision, pair_limit: int = 4) -> List[str]:
+    """One decision as the report states it: its pairs, its identical count, its leftovers."""
+
+    head = "  %s  " % decision.decision_id
+    if decision.account is not None:
+        head += "account=%s  " % (_safe(decision.account) or "<none>")
+    head += "key=%s" % (_safe(decision.key_text) or "<none>")
+    if decision.account_missing:
+        head += "  account present on one side only"
+    head += "  paired=%d identical=%d only_in_a=%d only_in_b=%d" % (
+        decision.matched,
+        decision.identical_pairs,
+        len(decision.left_only),
+        len(decision.right_only),
+    )
+    lines = [head]
+    for index, (left_record, right_record) in enumerate(decision.pairs):
+        if index >= pair_limit:
+            lines.append(
+                "    ... %d more pair(s)" % (len(decision.pairs) - pair_limit)
+            )
+            break
+        marker = "  identical" if index < decision.identical_pairs else ""
+        lines.append(
+            "    a line %-4d <-> b line %-4d%s" % (left_record.line, right_record.line, marker)
+        )
+    for record in decision.left_only[:pair_limit]:
+        lines.append("    a line %-4d only in a" % record.line)
+    if len(decision.left_only) > pair_limit:
+        lines.append(
+            "    ... %d more row(s) only in a" % (len(decision.left_only) - pair_limit)
+        )
+    for record in decision.right_only[:pair_limit]:
+        lines.append("    b line %-4d only in b" % record.line)
+    if len(decision.right_only) > pair_limit:
+        lines.append(
+            "    ... %d more row(s) only in b" % (len(decision.right_only) - pair_limit)
+        )
     return lines
 
 
@@ -198,6 +243,16 @@ def render_text(
         lines.extend(_finding_lines(shown_notes, "-"))
         if len(notes) > len(shown_notes):
             lines.append("  ... %d more note(s) not shown" % (len(notes) - len(shown_notes)))
+    lines.append("")
+    lines.append("Decisions: %d" % len(result.decisions))
+    shown_decisions = result.decisions[:max_findings]
+    for decision in shown_decisions:
+        lines.extend(_decision_lines(decision))
+    if len(result.decisions) > len(shown_decisions):
+        lines.append(
+            "  ... %d more decision(s) not shown"
+            % (len(result.decisions) - len(shown_decisions))
+        )
     exit_code = exit_code_for(result)
     lines.append("")
     lines.append(
@@ -213,6 +268,8 @@ def _finding_dict(finding: Finding) -> Dict[str, object]:
         "key": finding.key,
         "line_a": finding.line_a,
         "line_b": finding.line_b,
+        "decision_id": finding.decision_id,
+        "decision_ids": list(finding.decision_ids),
         "message": finding.message,
         "detail": finding.detail,
     }
@@ -250,6 +307,7 @@ def _decision_dict(decision) -> Dict[str, object]:
             }
         )
     return {
+        "decision_id": decision.decision_id,
         "account": decision.account or "",
         "key": decision.key_text,
         "account_missing_on_one_side": decision.account_missing,
