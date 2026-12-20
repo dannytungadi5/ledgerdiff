@@ -232,47 +232,6 @@ def measure_with_cells(
     return total_bytes, total_rows, total_cells
 
 
-def measure(
-    paths: Iterable[str], max_bytes: Optional[int] = None
-) -> Tuple[int, int]:
-    """The bytes and the rows of every file a run was asked about."""
-
-    total_bytes = 0
-    total_rows = 0
-    for path in paths:
-        if not Path(path).is_file():
-            continue
-        try:
-            total_bytes += Path(path).stat().st_size
-        except OSError:
-            continue
-        total_rows += count_rows(path, max_bytes)
-    return total_bytes, total_rows
-
-
-def directory_files(
-    paths: Iterable[str], max_bytes: Optional[int] = None
-) -> Tuple[int, int]:
-    """The bytes and rows of every ledger file inside the given directories."""
-
-    total_bytes = 0
-    total_rows = 0
-    for path in paths:
-        try:
-            entries = sorted(Path(path).iterdir())
-        except OSError:
-            continue
-        for child in entries:
-            if child.name.startswith(".") or not child.is_file():
-                continue
-            try:
-                total_bytes += child.stat().st_size
-            except OSError:
-                continue
-            total_rows += count_rows(str(child), max_bytes)
-    return total_bytes, total_rows
-
-
 def estimate_peak_bytes(
     total_bytes: int, total_rows: int, partitioned: bool, total_cells: int = 0
 ) -> int:

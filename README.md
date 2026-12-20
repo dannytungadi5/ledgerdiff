@@ -231,7 +231,7 @@ Code 3 wins over code 1: a file with a row that cannot be converted is reported 
 
 | Area | Handled |
 | ---- | ------- |
-| Encoding | UTF-8 with or without a byte order mark; falls back to cp1252 and says so |
+| Encoding | UTF-8 with or without a byte order mark; a file that is not valid UTF-8 anywhere in it falls back to cp1252 and says so. The decision is made over the whole file before any row is parsed, so a byte past the first quarter megabyte is still this file's byte; a file that decodes in neither is read as UTF-8 with the invalid bytes replaced, and says that too |
 | Line endings | LF, CRLF and bare CR |
 | Delimiters | comma, semicolon, tab and pipe, detected per file; a single row written with a different delimiter is re-split and flagged |
 | Quoting | doubled quotes, text after a closing quote, stray quotes inside an unquoted field, an unterminated quote at end of file (kept as data, flagged) |
