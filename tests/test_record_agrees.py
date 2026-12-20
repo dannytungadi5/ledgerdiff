@@ -44,7 +44,11 @@ class TheRecordAgreesWithItself(unittest.TestCase):
         found = re.search(r"Ran (\d+) tests", tail)
         self.assertIsNotNone(found)
         self.assertEqual(int(found.group(1)), tests["run"])
-        self.assertEqual(tests["passed"] + tests["failed"] + tests["skipped"], tests["run"])
+        self.assertEqual(
+            tests["passed"] + tests["failed"] + tests["errors"] + tests["skipped"],
+            tests["run"],
+            "every test that ran is counted once",
+        )
         self.assertIn("%d tests ran" % tests["run"], self.record["verify"]["output"])
 
 
