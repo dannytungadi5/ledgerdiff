@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import unittest
 from datetime import date
-from decimal import Decimal
 
 from ledgerdiff.cli import _config_from_args, build_parser
 from ledgerdiff.csvio import read_table

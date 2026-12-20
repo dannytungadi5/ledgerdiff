@@ -19,13 +19,10 @@ import make_how  # noqa: E402
 
 
 def _readme_codes(kind):
-    """The finding codes the README lists, as one set per paragraph."""
+    """The codes the README lists under one paragraph that starts with `kind`."""
 
     text = (ROOT / "README.md").read_text(encoding="utf-8")
-    start = text.index("## Reasons in the report")
-    end = text.index("Reader repairs", start)
-    section = text[start:end]
-    for paragraph in section.split("\n\n"):
+    for paragraph in text.split("\n\n"):
         stripped = paragraph.strip()
         if stripped.startswith(kind):
             return set(re.findall(r"`([a-z_]+)`", stripped))
@@ -54,6 +51,21 @@ class HowMatchesTheTool(unittest.TestCase):
         self.assertEqual(len(headings), 27)
         self.assertEqual(set(headings), codes)
         self.assertIn("This page has 27 examples", page)
+
+    def test_the_repair_vocabulary_is_kept_apart_from_the_findings(self):
+        codes = {case["code"] for case in make_how.CASES}
+        repairs = (
+            _readme_codes("Reader repairs")
+            | _readme_codes("Amount repairs")
+            | _readme_codes("Date repairs")
+        )
+        self.assertEqual(repairs & codes, {"unparseable_amount", "unparseable_date"})
+        page = (ROOT / "HOW.md").read_text(encoding="utf-8")
+        for shared in sorted(repairs & codes):
+            self.assertIn("`%s`" % shared, page)
+        self.assertIn("Two codes are both, and only two", page)
+        for repair in sorted(repairs - codes)[:3]:
+            self.assertNotIn("## `%s`" % repair, page)
 
     def test_every_reason_code_has_a_case(self):
         codes = {case["code"] for case in make_how.CASES}
