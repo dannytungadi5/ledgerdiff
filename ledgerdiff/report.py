@@ -8,6 +8,7 @@ from typing import Dict, List, Sequence
 
 from . import __version__
 from .matching import Finding, MatchConfig, MatchResult, Prepared
+from .model import format_decimal
 from .status import exit_code_for
 
 
@@ -217,6 +218,52 @@ def _finding_dict(finding: Finding) -> Dict[str, object]:
     }
 
 
+def _row_dict(record) -> Dict[str, object]:
+    """One row as a reader can trace it: which file, which line, which account."""
+
+    return {
+        "side": record.side,
+        "account": record.account or "",
+        "key": record.key_text,
+        "file": record.source or "",
+        "line": record.line,
+        "amount": format_decimal(record.amount),
+        "date": record.moment.describe() if record.moment else "",
+        "problems": list(record.problems),
+    }
+
+
+def _decision_dict(decision) -> Dict[str, object]:
+    """One key group as the reconciliation decided it."""
+
+    identical = 0
+    pairs = []
+    for left_record, right_record in decision.pairs:
+        same = identical < decision.identical_pairs
+        if same:
+            identical += 1
+        pairs.append(
+            {
+                "identical": same,
+                "a": _row_dict(left_record),
+                "b": _row_dict(right_record),
+            }
+        )
+    return {
+        "account": decision.account or "",
+        "key": decision.key_text,
+        "account_missing_on_one_side": decision.account_missing,
+        "matched": decision.matched,
+        "identical_pairs": decision.identical_pairs,
+        "pairs": pairs,
+        "only_in_a": [_row_dict(record) for record in decision.left_only],
+        "only_in_b": [_row_dict(record) for record in decision.right_only],
+        "notes": [
+            {"code": code, "message": message} for code, message in decision.notes
+        ],
+    }
+
+
 def render_json(
     result: MatchResult,
     config: MatchConfig,
@@ -312,5 +359,7 @@ def render_json(
         },
         "differences": [_finding_dict(finding) for finding in differences],
         "notes": [_finding_dict(finding) for finding in result.notes],
+        "decisions": [_decision_dict(decision) for decision in result.decisions],
+        "bad_rows": [_row_dict(record) for record in result.bad_rows],
     }
     return json.dumps(payload, indent=2, sort_keys=False)

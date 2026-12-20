@@ -116,6 +116,7 @@ class KeyDecision:
     left_only: List[Record] = field(default_factory=list)
     right_only: List[Record] = field(default_factory=list)
     notes: List[Tuple[str, str]] = field(default_factory=list)
+    account_missing: bool = False
 
     @property
     def matched(self) -> int:
@@ -128,6 +129,7 @@ class MatchResult:
     findings: List[Finding] = field(default_factory=list)
     stats: Dict[str, int] = field(default_factory=dict)
     decisions: List[KeyDecision] = field(default_factory=list)
+    bad_rows: List[Record] = field(default_factory=list)
     compared_columns: List[str] = field(default_factory=list)
     compared_keys: List[str] = field(default_factory=list)
     ignored_columns: List[str] = field(default_factory=list)
@@ -477,6 +479,10 @@ def match(left: Prepared, right: Prepared, config: MatchConfig) -> MatchResult:
                     )
                 )
 
+    result.bad_rows = [
+        record for record in list(left.records) + list(right.records) if record.problems
+    ]
+
     clean_left = [record for record in left.records if not record.problems]
     clean_right = [record for record in right.records if not record.problems]
 
@@ -518,10 +524,13 @@ def match(left: Prepared, right: Prepared, config: MatchConfig) -> MatchResult:
         right_rows = groups_right.get(key, [])
         key_text = "|".join(key[1])
         account = key[0]
-        if account in missing:
-            continue
-
         decision = KeyDecision(account=account, key_text=key_text)
+        if account in missing:
+            decision.account_missing = True
+            decision.left_only.extend(left_rows)
+            decision.right_only.extend(right_rows)
+            result.decisions.append(decision)
+            continue
 
         buckets_left: Dict[object, List[Record]] = {}
         buckets_right: Dict[object, List[Record]] = {}
@@ -678,14 +687,35 @@ def explain_decision(
         for decision in result.decisions
         if decision.key_text == key_value or (decision.account or "") == key_value
     ]
-    if not chosen:
+    bad = [
+        record
+        for record in result.bad_rows
+        if record.key_text == key_value or (record.account or "") == key_value
+    ]
+    if not chosen and not bad:
         return []
 
     lines: List[str] = []
+    for record in bad:
+        lines.append(
+            "key: %s  unreadable row  problems: %s"
+            % (record.key_text, ", ".join(record.problems))
+        )
+        lines.append(
+            "  side %s line %-4d file=%s"
+            % (
+                record.side,
+                record.line,
+                (record.source or "").rsplit("/", 1)[-1] or "-",
+            )
+        )
+        lines.append("")
     for decision in chosen:
         header = "key: %s" % decision.key_text
         if decision.account:
             header += "  account: %s" % decision.account
+        if decision.account_missing:
+            header += "  account present on one side only"
         lines.append(header)
         lines.append(
             "rows: %d paired, %d only in a, %d only in b"
