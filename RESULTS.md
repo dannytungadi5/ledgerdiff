@@ -9,11 +9,14 @@ table records the commit, the working tree state, the files that differed if
 any, and a fingerprint of the tree. Nothing is installed to run it, because the
 tool and the suite import only the standard library.
 
-The fingerprint covers every file git reports in the checkout except three:
-`README.md` and `RESULTS.md`, which are rendered from this record, and
-`evidence.json`, which carries the fingerprint. That is the same rule the README
-states, and it is what lets the fingerprint of the publishing commit match the
-commit the numbers were measured on. `python3 record_evidence.py --fingerprint`
+In plain terms: the fingerprint is a hash of the files that produce the numbers,
+which is every file git reports in the checkout except the three the record
+itself writes - `README.md` and `RESULTS.md`, which are rendered from this
+record, and `evidence.json`, which carries the fingerprint. So the hash covers
+the code, the tests, the data files and the documentation the numbers are not
+rendered into, and it does not cover the three files that publish them. That is
+what lets the fingerprint of the publishing commit equal the fingerprint of the
+commit the numbers were measured on; it is not a hash of the whole checkout. `python3 record_evidence.py --fingerprint`
 prints the fingerprint of any checkout; `python3 verify.py` fails when the
 recorded commit is not in the history of the tree, or when the fingerprint has
 moved.
@@ -40,7 +43,7 @@ moved.
 
 <!-- evidence:run:end -->
 
-The four steps in CI on every push are the exact arithmetic oracle, the full suite, `verify.py` and the fuzz run, on Python 3.10, 3.11 and 3.12, and a fifth job runs the heavy measurements in `tests_heavy` on Python 3.12 on Linux:
+CI runs four jobs on every push. Three of them run the same four steps, the exact arithmetic oracle, the full suite, `verify.py` and the fuzz run, once each on Python 3.10, 3.11 and 3.12; the fourth runs the heavy measurements in `tests_heavy` on Python 3.12 on Linux:
 <https://github.com/dannytungadi5/ledgerdiff/actions/workflows/verify.yml>. The
 numbers below are one local run, with the window and the tree it was taken from;
 the CI runs are the check that they still hold on the three versions. The benchmark is not one of those steps: it does not run in CI, so its two lines above are this local run only and no job re-measures them.
