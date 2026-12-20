@@ -22,21 +22,21 @@ moved.
 
 | Item | Value |
 | ---- | ----- |
-| Date of run | 2026-12-20, 19:19 to 19:23 UTC |
+| Date of run | 2026-12-20, 19:42 to 19:45 UTC |
 | Python | 3.10.12 |
 | Platform | Linux-7.3.4-x86_64-with-glibc2.35 |
 | Packages installed for the run | none; the tool and the suite import only the standard library |
 | Files installed from this repository | none; the tool is run from the checkout |
-| Commit measured | d6c78fc9a246d3d4c888d98811d561cb1c5e92ff |
+| Commit measured | f46fa52d9c16a54ebd39aef328d0f11494a2cbd8 |
 | Working tree at that moment | clean |
-| Tree fingerprint (every file git reports, except this page, RESULTS.md and evidence.json) | `dfc00eaf8819e8a10c7e7608fea758b854f348d6` |
-| Tests discovered, run and passed | 340, 340, 340 |
+| Tree fingerprint (every file git reports, except this page, RESULTS.md and evidence.json) | `315885b110a48bc14c34fbe62ebf37b257f081f2` |
+| Tests discovered, run and passed | 347, 347, 347 |
 | Tests failed, errors, skipped | 0, 0, 0 |
-| Suite duration | 38.050 s |
+| Suite duration | 41.577 s |
 | Self verification | 6/7 checks, 0 failed, 1 skipped |
-| Fuzz cases, crashes, timeouts, seconds | 300, 0, 0, 16.484 |
+| Fuzz cases, crashes, timeouts, seconds | 300, 0, 0, 17.067 |
 | Benchmark rows a, rows b, matched, differences | 20000, 19626, 19626, 1197 |
-| Benchmark seconds, peak memory MiB | 2.846, 109.1 |
+| Benchmark seconds, peak memory MiB | 3.177, 109.1 |
 
 <!-- evidence:run:end -->
 
@@ -58,20 +58,26 @@ python3 -m unittest discover -s tests -t .
 Output, last lines:
 
 ```
-....................................................................................................................................................................................................................................................................................................................................................
+...........................................................................................................................................................................................................................................................................................................................................................
 ----------------------------------------------------------------------
-Ran 340 tests in 38.050s
+Ran 347 tests in 41.577s
 
 OK
 ```
 
-- tests discovered: 340
-- tests run: 340
-- passed: 340
+- tests discovered: 347
+- tests run: 347
+- passed: 347
 - failed: 0
 - errors: 0
 - skipped: 0
-- duration: 38.050 s
+- duration: 41.577 s
+
+This is the suite a judge runs anywhere: `tests`, on the version of Python
+that ran it. The peak measurements are not in it. They live in
+`tests_heavy`, they need a Linux `rusage`, and CI runs them on Python 3.12
+only, so every memory figure on this page and in README.md is a 3.12 figure
+from that job, not a figure the 3.10 and 3.11 jobs produced.
 
 <!-- evidence:suite:end -->
 
@@ -90,20 +96,35 @@ python3 verify.py
 Output:
 
 ```
-LedgerDiff self verification 2026-12-20T19:22:28+00:00
+selector: key 'K1'
+
+decision: d33495c5b  key: K1
+rows: 1 paired, 0 only in a, 0 only in b
+
+a rows:
+  line 2    amount=10                 date=2026-01-01               file=a.csv  paired with b line 2
+
+b rows:
+  line 2    amount=11                 date=2026-01-01               file=b.csv  paired with a line 2
+
+chosen pairing:
+  a2    <-> b2     cost 2 1 0 0.090909 0
+
+
+LedgerDiff self verification 2026-12-20T19:44:40+00:00
 
 record = the check compares against the recorded run in evidence.json
 local  = the check measures this checkout only and has no recorded counterpart
 
-[pass] test suite               record 340 tests ran, 340 passed, 0 failed, 0 skipped
+[pass] test suite               record 347 tests ran, 347 passed, 0 failed, 0 skipped
 [pass] example reconciliation   local  4 differences, exit code 1, reasons amount_outside_tolerance, duplicate_count_mismatch, only_in_a, only_in_b
 [pass] hostile input            local  exit code 3, no traceback: True
 [pass] README example output    local  the README example block matches this run line for line
-[pass] counts vs the record     record the 340 tests this run counted are the 340 the record holds
+[pass] counts vs the record     record the 347 tests this run counted are the 347 the record holds
 [skip] checkout vs the record   record this working tree has 3 uncommitted file(s) (README.md, RESULTS.md, evidence.json), so it is not the tree the record describes; the checks that re-measure the code still ran
 [pass] docs vs the record       record README.md and RESULTS.md match evidence.json
 
-Result: 6/7 checks passed, 0 failed, 1 skipped, 340 tests ran
+Result: 6/7 checks passed, 0 failed, 1 skipped, 347 tests ran
 Compared against the record: 4 of 7 checks. The other 3 measure this checkout only.
 ```
 
@@ -140,7 +161,7 @@ bytes in b: 623712
 matched rows: 19626
 differences: 1197
 notes: 0
-seconds: 2.846
+seconds: 3.177
 peak memory MiB: 109.1
 exit code: 1
 ```
@@ -168,7 +189,7 @@ cases: 300
 crashes: 0
 timeouts: 0
 exit codes: 0 x6, 1 x45, 3 x249
-seconds: 16.484
+seconds: 17.067
 ```
 
 <!-- evidence:fuzz:end -->

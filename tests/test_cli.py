@@ -185,3 +185,49 @@ class CliTest(TempDirTestCase):
 
 if __name__ == "__main__":  # pragma: no cover
     unittest.main()
+
+
+class TheScratchFileHasItsOwnExit(unittest.TestCase):
+    """A failed scratch write is exit 4, and says the ledgers were not the problem.
+
+    The contract is checked by raising the error the spool raises, not by
+    filling a real disk: what a user sees is the mapping, and that is what this
+    pins.
+    """
+
+    def test_a_failed_scratch_write_is_exit_four(self) -> None:
+        import contextlib
+        import io
+
+        from ledgerdiff import cli
+        from ledgerdiff.spool import SpoolError
+
+        class Refusing:
+            def __init__(self) -> None:
+                pass
+
+            def write(self, kind, line):
+                raise SpoolError(
+                    "the run's scratch file under /tmp/x could not be written "
+                    "(No space left on device); the ledgers were not the problem"
+                )
+
+            def close(self) -> None:
+                pass
+
+        original = cli.Spool
+        cli.Spool = Refusing
+        errors = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(errors):
+                code = cli.main(
+                    [
+                        str(ROOT / "examples" / "ledger_a.csv"),
+                        str(ROOT / "examples" / "ledger_b.csv"),
+                    ]
+                )
+        finally:
+            cli.Spool = original
+        self.assertEqual(code, 4, errors.getvalue()[-400:])
+        self.assertIn("scratch file", errors.getvalue())
+        self.assertIn("the ledgers were not the problem", errors.getvalue())

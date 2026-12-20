@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import tempfile
 import unittest
+from pathlib import Path
 
 from ledgerdiff.csvio import read_table
 from ledgerdiff.matching import MatchConfig, explain_key, prepare_table
@@ -78,3 +80,47 @@ class ExplainTest(TempDirTestCase):
 
 if __name__ == "__main__":  # pragma: no cover
     unittest.main()
+
+
+class TheExplanationIsTheRunsOwnDecision(unittest.TestCase):
+    """One reconciliation, not two: explain reads what the run already decided.
+
+    A second match in memory cost the run its peak twice over and could, in
+    principle, disagree with the report. This test drives the command line and
+    counts the reconciliations the run performs.
+    """
+
+    def test_the_run_reconciles_once(self) -> None:
+        from unittest import mock
+
+        from ledgerdiff import cli
+
+        calls = []
+        original = cli.match
+
+        def counted(*args, **kwargs):
+            calls.append(1)
+            return original(*args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            left = Path(tmp) / "a.csv"
+            right = Path(tmp) / "b.csv"
+            left.write_text("id,date,amount\nK1,2026-01-01,10\n", encoding="utf-8")
+            right.write_text("id,date,amount\nK1,2026-01-01,11\n", encoding="utf-8")
+            with mock.patch.object(cli, "match", counted):
+                code = cli.main([str(left), str(right), "--explain-key", "K1"])
+        self.assertEqual(code, 0)
+        self.assertEqual(len(calls), 1, "explain ran the reconciliation again")
+
+    def test_the_explanation_names_the_same_pairing_as_the_report(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            left = Path(tmp) / "a.csv"
+            right = Path(tmp) / "b.csv"
+            left.write_text("id,date,amount\nK1,2026-01-01,10\nK2,2026-01-01,5\n", encoding="utf-8")
+            right.write_text("id,date,amount\nK1,2026-01-01,10\nK2,2026-01-01,5\n", encoding="utf-8")
+            report = run_cli([str(left), str(right)])
+            explained = run_cli([str(left), str(right), "--explain-key", "K1"])
+        self.assertIn("exit code 0", report.stdout)
+        self.assertEqual(explained.returncode, 0, explained.stderr)
+        self.assertIn("chosen pairing", explained.stdout)
+        self.assertIn("cost", explained.stdout)

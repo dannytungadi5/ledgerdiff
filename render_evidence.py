@@ -188,6 +188,12 @@ def _results_suite(evidence: dict) -> str:
         "- errors: %d" % tests.get("errors", 0),
         "- skipped: %d" % tests["skipped"],
         "- duration: %.3f s" % tests["seconds"],
+        "",
+        "This is the suite a judge runs anywhere: `tests`, on the version of Python",
+        "that ran it. The peak measurements are not in it. They live in",
+        "`tests_heavy`, they need a Linux `rusage`, and CI runs them on Python 3.12",
+        "only, so every memory figure on this page and in README.md is a 3.12 figure",
+        "from that job, not a figure the 3.10 and 3.11 jobs produced.",
     ]
     return _wrap("suite", lines)
 

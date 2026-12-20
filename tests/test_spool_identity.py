@@ -110,3 +110,92 @@ class TheSpoolCleansUpAfterItself(unittest.TestCase):
         payload = json.loads(captured.getvalue())
         self.assertEqual(payload["tool"], "ledgerdiff")
         self.assertTrue(payload["decisions"], "the report still names its decisions")
+
+
+class TheOtherPathsMatchTheirSpooledTwin(unittest.TestCase):
+    """The parity evidence reached three paths; these are the two it missed.
+
+    A partitioned run and a directory run both go through the spool now, so each
+    is compared with the same run held in memory. The comparison is between the
+    two paths of this build rather than against a hash recorded from an earlier
+    one, because that is the claim: the storage does not change the report.
+    """
+
+    def _render(self, result, config, left, right):
+        from ledgerdiff.report import render_json, render_text
+
+        return (
+            render_text(result, config, left, right),
+            render_json(result, config, left, right),
+        )
+
+    def test_a_partitioned_run_matches_itself_without_a_spool(self) -> None:
+        import tempfile
+
+        from ledgerdiff.matching import MatchConfig, Tolerance
+        from ledgerdiff.partition import PartitionNotPossible, match_by_account
+        from ledgerdiff.spool import Spool
+        from tests.spool_fixtures import fixtures, match_config
+
+        compared = 0
+        for item in fixtures():
+            config = match_config(item.config)
+            if not config.account_column:
+                continue
+            with tempfile.TemporaryDirectory() as tmp:
+                paths = []
+                for name, text in (("a.csv", item.left), ("b.csv", item.right)):
+                    path = Path(tmp) / name
+                    path.write_text(text, encoding="utf-8")
+                    paths.append(str(path))
+                try:
+                    plain = match_by_account(paths[0], paths[1], config)
+                except PartitionNotPossible:
+                    continue
+                from ledgerdiff.report import SideView
+
+                with Spool() as spool:
+                    spooled = match_by_account(paths[0], paths[1], config, spool=spool)
+                    held = self._render(
+                        spooled[0],
+                        config,
+                        SideView.from_facts(spooled[1]),
+                        SideView.from_facts(spooled[2]),
+                    )
+                memory = self._render(
+                    plain[0], config, SideView.from_facts(plain[1]), SideView.from_facts(plain[2])
+                )
+            self.assertEqual(held, memory, "%s moved when partitioned through the spool" % item.name)
+            compared += 1
+        self.assertGreater(compared, 20, "the comparison reached too few pairs")
+
+    def test_a_directory_run_matches_itself_without_a_spool(self) -> None:
+        import tempfile
+
+        from ledgerdiff.matching import match, prepare_directory
+        from ledgerdiff.spool import Spool
+        from tests.spool_fixtures import fixtures, match_config
+
+        compared = 0
+        for item in fixtures()[:40]:
+            config = match_config(item.config)
+            if config.account_column:
+                continue
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                sides = []
+                for side, text in (("a", item.left), ("b", item.right)):
+                    directory = root / side
+                    directory.mkdir()
+                    (directory / "one.csv").write_text(text, encoding="utf-8")
+                    sides.append(str(directory))
+                left = prepare_directory(sides[0], "a", config)
+                right = prepare_directory(sides[1], "b", config)
+                memory = self._render(match(left, right, config), config, left, right)
+                with Spool() as spool:
+                    held = self._render(
+                        match(left, right, config, spool=spool), config, left, right
+                    )
+            self.assertEqual(held, memory, "%s moved when read as a directory" % item.name)
+            compared += 1
+        self.assertGreater(compared, 20, "the comparison reached too few pairs")

@@ -523,6 +523,12 @@ def match(
     """
 
     result = MatchResult(spool)
+    if spool is not None:
+        # Written with each pair so an explanation can print the cost of a
+        # pairing without pairing the rows a second time.
+        spool.pair_cost = lambda left_record, right_record: _pair_cost(
+            left_record, right_record, config
+        )
     stats: Counter = Counter()
 
     for prepared in (left, right):
@@ -1031,7 +1037,9 @@ def explain_decision(
             lines.append("chosen pairing:")
             for left_record, right_record in decision.pairs:
                 if config is not None:
-                    cost = _pair_cost(left_record, right_record, config)
+                    cost = getattr(left_record, "cost", None) or _pair_cost(
+                        left_record, right_record, config
+                    )
                     lines.append(
                         "  a%-4d <-> b%-4d  cost %s"
                         % (
