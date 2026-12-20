@@ -530,6 +530,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             _write("\n".join(escape_text(line) for line in lines) + "\n")
             return EXIT_OK
         result = match(left, right, config)
+        if args.write_config:
+            _write_settings(Path(args.write_config), _config_snapshot(args))
         if args.format == "json":
             _write(render_json(result, config, left, right) + "\n")
         else:
@@ -552,14 +554,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return EXIT_INPUT
     except OutputError as error:
         _silence_stdout()
-        sys.stderr.write("ledgerdiff: the report could not be written (%s)\n" % error)
+        sys.stderr.write("ledgerdiff: the output could not be written (%s)\n" % error)
         return EXIT_OUTPUT
     except OSError as error:
         sys.stderr.write("ledgerdiff: %s\n" % error)
         return EXIT_INPUT
-
-    if args.write_config:
-        _write_settings(Path(args.write_config), _config_snapshot(args))
 
     return exit_code_for(result)
 

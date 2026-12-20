@@ -11,7 +11,7 @@ from decimal import Decimal
 from typing import Dict, List, Optional, Sequence
 
 from .dates import compare_dates
-from .model import format_decimal
+from .model import decimal_policy, format_decimal
 from .records import Prepared, Record, _value_signature
 
 @dataclass
@@ -144,7 +144,10 @@ def _account_presence_findings(
     findings: List[Finding] = []
     for account in sorted(missing_in_b):
         rows = [record for record in left.records if record.account == account]
-        total = sum((record.amount for record in rows if record.amount is not None), Decimal(0))
+        with decimal_policy():
+            total = sum(
+                (record.amount for record in rows if record.amount is not None), Decimal(0)
+            )
         findings.append(
             Finding(
                 code="account_missing_in_b",
@@ -157,7 +160,10 @@ def _account_presence_findings(
         )
     for account in sorted(missing_in_a):
         rows = [record for record in right.records if record.account == account]
-        total = sum((record.amount for record in rows if record.amount is not None), Decimal(0))
+        with decimal_policy():
+            total = sum(
+                (record.amount for record in rows if record.amount is not None), Decimal(0)
+            )
         findings.append(
             Finding(
                 code="account_missing_in_a",
@@ -200,8 +206,15 @@ def _balance_findings(
                 )
             )
             continue
-        sum_a = sum((record.amount for record in left_rows if record.amount is not None), Decimal(0))
-        sum_b = sum((record.amount for record in right_rows if record.amount is not None), Decimal(0))
+        with decimal_policy():
+            sum_a = sum(
+                (record.amount for record in left_rows if record.amount is not None),
+                Decimal(0),
+            )
+            sum_b = sum(
+                (record.amount for record in right_rows if record.amount is not None),
+                Decimal(0),
+            )
         within, delta, limit = config.tolerance.within(sum_a, sum_b)
         detail = {
             "account": account,

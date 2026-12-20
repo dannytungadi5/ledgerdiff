@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unicodedata
 from dataclasses import dataclass, field
-from decimal import Context, Decimal, ROUND_HALF_UP, setcontext
+from decimal import Context, Decimal, ROUND_HALF_UP, localcontext
 from typing import Dict, List, Optional
 
 # One arithmetic policy for the whole tool. The parser accepts amounts below
@@ -15,7 +15,17 @@ from typing import Dict, List, Optional
 # figure a person can check by hand comes out the way they would compute it.
 DECIMAL_PRECISION = 80
 DECIMAL_CONTEXT = Context(prec=DECIMAL_PRECISION, rounding=ROUND_HALF_UP)
-setcontext(DECIMAL_CONTEXT)
+
+
+def decimal_policy():
+    """The tool's arithmetic policy, applied to one computation only.
+
+    It is a context manager rather than a process wide setting, so another
+    thread, another library or a caller that changes the decimal context
+    cannot change a result here.
+    """
+
+    return localcontext(DECIMAL_CONTEXT)
 
 
 class LedgerDiffError(Exception):

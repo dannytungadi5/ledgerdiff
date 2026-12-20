@@ -26,7 +26,7 @@ from .findings import (
     _field_order_findings,
     _problem_message,
 )
-from .model import canonical_decimal, format_decimal, normalize_header
+from .model import canonical_decimal, decimal_policy, format_decimal, normalize_header
 from .records import (
     Prepared,
     Record,
@@ -68,11 +68,12 @@ class Tolerance:
         return limit
 
     def within(self, left: Decimal, right: Decimal) -> Tuple[bool, Decimal, Decimal]:
-        delta = abs(left - right)
-        limit = self.threshold(left, right)
-        if self.inclusive:
-            return delta <= limit, delta, limit
-        return delta < limit, delta, limit
+        with decimal_policy():
+            delta = abs(left - right)
+            limit = self.threshold(left, right)
+            if self.inclusive:
+                return delta <= limit, delta, limit
+            return delta < limit, delta, limit
 
     def describe(self) -> str:
         text = "absolute %s" % format_decimal(self.absolute)
@@ -249,8 +250,9 @@ def _pair_cost(left: Record, right: Record, config: MatchConfig) -> Tuple[Decima
     if left.amount is not None and right.amount is not None:
         within, delta, _limit = config.tolerance.within(left.amount, right.amount)
         amount_bad = Decimal(0) if within else Decimal(1)
-        base = max(abs(left.amount), abs(right.amount), Decimal(1))
-        ratio = (delta / base).quantize(Decimal("0.000001"))
+        with decimal_policy():
+            base = max(abs(left.amount), abs(right.amount), Decimal(1))
+            ratio = (delta / base).quantize(Decimal("0.000001"))
     comparison = compare_dates(left.moment, right.moment, config.date_granularity)
     date_bad = Decimal(0) if comparison.equal else Decimal(1)
     day_delta = Decimal(abs(comparison.day_delta or 0))
