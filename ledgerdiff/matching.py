@@ -319,7 +319,7 @@ def _assign(
             "two sides, so it is refused rather than attempted. Split the file by account or "
             "by key and compare the parts"
             % (
-                (left_rows[0].key if left_rows else right_rows[0].key),
+                "|".join(left_rows[0].key if left_rows else right_rows[0].key),
                 len(left_rows),
                 len(right_rows),
                 MAX_GROUP_ROWS,
@@ -1125,12 +1125,13 @@ def explain_decision(
 def explain_key(
     left: Prepared, right: Prepared, config: MatchConfig, key_value: str
 ) -> List[str]:
-    """Explain one key by running the reconciliation and reading its decision.
+    """Explain one key by reconciling the pair again and reading the decision.
 
-    This is a second run of the same reconciliation over the same files, not a
-    view of a report the caller already holds, and it keeps that run in memory
-    because the explanation prints the cost of each pair, which is computed from
-    the parsed rows rather than from the report's text.
+    A re-matching wrapper for callers that hold two prepared tables and no
+    result. The command line does not use it: it explains the decisions the run
+    already made, through :func:`explain_decision`, so nothing is reconciled
+    twice. A caller that has a result should call that one instead; this exists
+    for the tests and for a library user who has the tables and nothing else.
     """
 
     return explain_decision(match(left, right, config), key_value, config)

@@ -159,17 +159,16 @@ class Spool:
             handle.write(json.dumps(line, ensure_ascii=False, separators=(",", ":")))
             handle.write("\n")
         except OSError as error:
-            raise SpoolError(
-                "the run's scratch file under %s could not be written (%s); the "
-                "ledgers were not the problem. Free space there, point TMPDIR at "
-                "a directory with room, or raise --max-bytes"
-                % (self.directory, error.strerror or error)
-            )
+            raise self._failure(error)
 
     def _flush(self, kind: str) -> None:
         handle = self._handles.get(kind)
-        if handle is not None:
+        if handle is None:
+            return
+        try:
             handle.flush()
+        except OSError as error:
+            raise self._failure(error)
 
     def read(self, kind: str) -> Iterator[Dict[str, Any]]:
         # What has been written is read back while the run is still writing,
@@ -178,10 +177,13 @@ class Spool:
         path = self.directory / ("%s.jsonl" % kind)
         if not path.exists():
             return
-        with path.open("r", encoding="utf-8") as handle:
-            for raw in handle:
-                if raw.strip():
-                    yield json.loads(raw)
+        try:
+            with path.open("r", encoding="utf-8") as handle:
+                for raw in handle:
+                    if raw.strip():
+                        yield json.loads(raw)
+        except OSError as error:
+            raise self._failure(error)
 
     def copy(self, kind: str, other: "Spool") -> None:
         """Append every line another spool holds for the same kind."""
@@ -189,13 +191,26 @@ class Spool:
         if other is self:
             return
         other._flush(kind)
-        handle = self._handle(kind)
         path = other.directory / ("%s.jsonl" % kind)
         if not path.exists():
             return
-        with path.open("r", encoding="utf-8") as source:
-            for raw in source:
-                handle.write(raw)
+        try:
+            handle = self._handle(kind)
+            with path.open("r", encoding="utf-8") as source:
+                for raw in source:
+                    handle.write(raw)
+        except OSError as error:
+            raise self._failure(error)
+
+    def _failure(self, error: OSError) -> "SpoolError":
+        """The one message every scratch failure carries, whatever the operation."""
+
+        return SpoolError(
+            "the run's scratch file under %s could not be written (%s); the "
+            "ledgers were not the problem. Free space there, point TMPDIR at a "
+            "directory with room, or raise --max-bytes"
+            % (self.directory, error.strerror or error)
+        )
 
     def close(self) -> None:
         for handle in self._handles.values():

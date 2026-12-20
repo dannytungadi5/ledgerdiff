@@ -100,3 +100,56 @@ class TheResidualIsTheReader(unittest.TestCase):
             5.0,
             "json peaked at %.1f against %.1f MiB of text" % (small_json, small_text),
         )
+
+
+class ThePartitionedEstimateSeesTheLargestAccount(unittest.TestCase):
+    """A part that is nearly the whole file costs what the whole file costs.
+
+    The partitioned path was estimated with no cell term at all, so with one or
+    two accounts the guard accepted pairs that then needed five to fifteen times
+    the memory it had assumed. The estimate is charged on the largest account
+    now, and these are the shapes that showed it.
+    """
+
+    def _check(self, rows: int, columns: int, accounts: int) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            header = ",".join(["id", "account", "amount", "date"] + ["c%d" % i for i in range(4, columns)])
+            body = "".join(
+                ",".join(["K%06d" % i, "AC-%03d" % (i % accounts), "1", "2026-01-01"] + ["1"] * (columns - 4)) + "\n"
+                for i in range(rows)
+            )
+            paths = []
+            for name in ("a.csv", "b.csv"):
+                path = root / name
+                path.write_text(header + "\n" + body, encoding="utf-8")
+                paths.append(str(path))
+            from ledgerdiff import budget
+
+            total_bytes, total_rows, total_cells = budget.measure_with_cells(tuple(paths))
+            largest = budget.largest_account_cells(tuple(paths), "account")
+            estimate = budget.estimate_peak_bytes(
+                total_bytes, total_rows, True, total_cells=total_cells, largest_cells=largest
+            ) / (1024 * 1024)
+            completed, peak = peak_run(["--ignore-memory-guard", "--account-column", "account", *paths])
+            # The two files are identical, so the pair reconciles: what this
+            # measures is the peak, not the verdict.
+            self.assertEqual(completed.returncode, 0, completed.stderr[-400:])
+            self.assertGreaterEqual(
+                estimate, peak, "%d by %d over %d accounts: estimated %.1f, needed %.1f"
+                % (rows, columns, accounts, estimate, peak),
+            )
+            self.assertLess(
+                estimate, 2.0 * peak,
+                "%d by %d over %d accounts: estimated %.1f against %.1f"
+                % (rows, columns, accounts, estimate, peak),
+            )
+
+    def test_a_wide_pair_in_one_account(self) -> None:
+        self._check(20000, 50, 1)
+
+    def test_a_wider_pair_over_two_accounts(self) -> None:
+        self._check(20000, 200, 2)
+
+    def test_a_very_wide_pair_in_one_account(self) -> None:
+        self._check(5000, 500, 1)

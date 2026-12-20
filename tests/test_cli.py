@@ -231,3 +231,70 @@ class TheScratchFileHasItsOwnExit(unittest.TestCase):
         self.assertEqual(code, 4, errors.getvalue()[-400:])
         self.assertIn("scratch file", errors.getvalue())
         self.assertIn("the ledgers were not the problem", errors.getvalue())
+
+
+class EveryScratchFailureWearsTheSameMask(unittest.TestCase):
+    """A scratch failure is a spool error whatever the operation that failed.
+
+    A write that fails after the buffer filled used to escape as an `OSError` and
+    read as an unreadable input. Each operation is failed here with a stub, at
+    the point the real code can fail, so the mapping is pinned without filling a
+    disk.
+    """
+
+    def _spool_with(self, failing_handle):
+        from ledgerdiff.spool import Spool
+
+        spool = Spool()
+        self.addCleanup(spool.close)
+        spool._handles["finding"] = failing_handle
+        return spool
+
+    def test_a_failed_write_is_a_spool_error(self) -> None:
+        from ledgerdiff.spool import SpoolError
+
+        class Handle:
+            def write(self, text):
+                raise OSError(28, "No space left on device")
+
+            def flush(self):
+                pass
+
+            def close(self):
+                pass
+
+        spool = self._spool_with(Handle())
+        with self.assertRaises(SpoolError) as caught:
+            spool.write("finding", {"code": "x"})
+        self.assertIn("the ledgers were not the problem", str(caught.exception))
+
+    def test_a_failed_flush_is_a_spool_error(self) -> None:
+        from ledgerdiff.spool import SpoolError
+
+        class Handle:
+            def write(self, text):
+                pass
+
+            def flush(self):
+                raise OSError(28, "No space left on device")
+
+            def close(self):
+                pass
+
+        spool = self._spool_with(Handle())
+        with self.assertRaises(SpoolError):
+            spool._flush("finding")
+
+    def test_a_failed_read_back_is_a_spool_error(self) -> None:
+        from unittest import mock
+
+        from ledgerdiff.spool import Spool, SpoolError
+
+        spool = Spool()
+        self.addCleanup(spool.close)
+        spool.write("finding", {"code": "x"})
+        from pathlib import Path as _Path
+
+        with mock.patch.object(_Path, "open", side_effect=OSError(5, "Input/output error")):
+            with self.assertRaises(SpoolError):
+                list(spool.read("finding"))

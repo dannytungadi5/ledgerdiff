@@ -578,6 +578,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         total_bytes, total_rows, total_cells = budget.measure_with_cells(
             (args.left, args.right), args.max_bytes
         )
+        # The partitioned path holds one account's part, so its cell term is
+        # charged on the largest part rather than on the whole file.
+        largest_cells = (
+            budget.largest_account_cells((args.left, args.right), config.account_column)
+            if will_partition
+            else None
+        )
         refusal = budget.check(
             total_bytes,
             total_rows,
@@ -585,6 +592,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             budget.available_bytes(),
             allow=args.ignore_memory_guard,
             total_cells=total_cells,
+            largest_cells=largest_cells,
         )
         if refusal is not None:
             raise InputError(refusal)
@@ -597,6 +605,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         try:
             spool = Spool()
         except OSError:
+            # The run was admitted against the spooled estimate and will now hold
+            # what the spool would have carried. That is the one path where the
+            # estimate is low, it is named in the README, and it is reachable
+            # only on a machine with no writable temporary directory.
             spool = None
         if left_is_dir:
             left = prepare_directory(
@@ -658,6 +670,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         budget.available_bytes(),
                         allow=args.ignore_memory_guard,
                         total_cells=total_cells,
+                        largest_cells=None,
                     )
                     if refusal is not None:
                         raise InputError(refusal)
