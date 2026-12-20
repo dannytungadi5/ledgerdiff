@@ -372,6 +372,9 @@ def _finding_dict(finding: Finding) -> Dict[str, object]:
 def _row_dict(record) -> Dict[str, object]:
     """One row as a reader can trace it: which file, which line, which account."""
 
+    if isinstance(record, dict):
+        # A row read back from the spool already is this dictionary.
+        return dict(record)
     return {
         "side": record.side,
         "account": record.account or "",
@@ -417,6 +420,170 @@ def _decision_dict(decision) -> Dict[str, object]:
     }
 
 
+class _Stream:
+    """Items the report emits one at a time instead of holding them all."""
+
+    __slots__ = ("items",)
+
+    def __init__(self, items) -> None:
+        self.items = items
+
+
+def _emit(value, level: int):
+    """Yield one value the way ``json.dumps(indent=2)`` writes it.
+
+    The report is emitted here rather than dumped from one object because the
+    object would hold every finding and every decision at once, which is the
+    memory this build exists to stop spending. The output is byte for byte
+    what the dump produced: same indentation, same key order, same escaping.
+    """
+
+    if isinstance(value, (list, tuple)):
+        value = _Stream(value)
+    if isinstance(value, _Stream):
+        items = iter(value.items)
+        marker = object()
+        first = next(items, marker)
+        if first is marker:
+            yield "[]"
+            return
+        yield "[\n"
+        for position, item in enumerate(_chain(first, items)):
+            if position:
+                yield ",\n"
+            yield "  " * (level + 1)
+            for piece in _emit(item, level + 1):
+                yield piece
+        yield "\n" + "  " * level + "]"
+        return
+    if isinstance(value, dict):
+        if not value:
+            yield "{}"
+            return
+        yield "{\n"
+        for position, (key, item) in enumerate(value.items()):
+            if position:
+                yield ",\n"
+            yield "  " * (level + 1)
+            yield json.dumps(key)
+            yield ": "
+            for piece in _emit(item, level + 1):
+                yield piece
+        yield "\n" + "  " * level + "}"
+        return
+    yield json.dumps(value)
+
+
+def _chain(first, rest):
+    yield first
+    for item in rest:
+        yield item
+
+
+def iter_json(
+    result: MatchResult,
+    config: MatchConfig,
+    left,
+    right,
+    mode: str = "",
+    chunk_size: int = 65536,
+):
+    """The JSON report, in pieces, so a caller can write it as it is made."""
+
+    left = _view(left)
+    right = _view(right)
+    differences = result.differences
+    head = [
+        ("tool", "ledgerdiff"),
+        ("version", __version__),
+        (
+            "config",
+            {
+                "key": list(config.key_columns),
+                "amount": config.amount_column,
+                "date": config.date_column,
+                "compare": list(config.compare_columns),
+                "tolerance": {
+                    "absolute": str(config.tolerance.absolute),
+                    "relative_percent": None
+                    if config.tolerance.relative_percent is None
+                    else str(config.tolerance.relative_percent),
+                    "relative_cap": None
+                    if config.tolerance.relative_cap is None
+                    else str(config.tolerance.relative_cap),
+                    "inclusive": config.tolerance.inclusive,
+                },
+                "date_granularity": config.date_granularity,
+                "account_column": config.account_column or "",
+                "mode": mode,
+            },
+        ),
+        (
+            "files",
+            {
+                "a": left.as_json(),
+                "b": right.as_json(),
+            },
+        ),
+        (
+            "summary",
+            {
+                "matched": result.matched,
+                "differences": len(differences),
+                "notes": len(result.notes),
+                "exit_code": exit_code_for(result),
+                "codes": {
+                    code: count
+                    for code, count in result.stats.items()
+                    if code not in ("paired", "identical_pairs")
+                },
+                "counters": {
+                    code: count
+                    for code, count in result.stats.items()
+                    if code in ("paired", "identical_pairs")
+                },
+                "compared_columns": list(result.compared_columns),
+                "ignored_columns": list(result.ignored_columns),
+            },
+        ),
+    ]
+    # The four lists are what make a report large, so each one is written out
+    # an item at a time instead of being built into a list first.
+    streams = [
+        ("differences", _Stream(_finding_dict(finding) for finding in differences)),
+        ("notes", _Stream(_finding_dict(finding) for finding in result.notes)),
+        ("decisions", _Stream(_decision_dict(decision) for decision in result.decisions)),
+        ("bad_rows", _Stream(_row_dict(record) for record in result.bad_rows)),
+    ]
+
+    yield "{\n"
+    for key, value in head:
+        yield "  %s: " % json.dumps(key)
+        yield from _pieces(value, 1, chunk_size)
+        yield ",\n"
+    for position, (key, value) in enumerate(streams):
+        yield "  %s: " % json.dumps(key)
+        yield from _pieces(value, 1, chunk_size)
+        yield ",\n" if position < len(streams) - 1 else "\n"
+    yield "}"
+
+
+def _pieces(value, level: int, chunk_size: int):
+    """One value as text, in chunks of about ``chunk_size`` characters."""
+
+    buffer: List[str] = []
+    size = 0
+    for piece in _emit(value, level):
+        buffer.append(piece)
+        size += len(piece)
+        if size >= chunk_size:
+            yield "".join(buffer)
+            buffer = []
+            size = 0
+    if buffer:
+        yield "".join(buffer)
+
+
 def render_json(
     result: MatchResult,
     config: MatchConfig,
@@ -424,56 +591,4 @@ def render_json(
     right,
     mode: str = "",
 ) -> str:
-    left = _view(left)
-    right = _view(right)
-    differences = result.differences
-    payload = {
-        "tool": "ledgerdiff",
-        "version": __version__,
-        "config": {
-            "key": list(config.key_columns),
-            "amount": config.amount_column,
-            "date": config.date_column,
-            "compare": list(config.compare_columns),
-            "tolerance": {
-                "absolute": str(config.tolerance.absolute),
-                "relative_percent": None
-                if config.tolerance.relative_percent is None
-                else str(config.tolerance.relative_percent),
-                "relative_cap": None
-                if config.tolerance.relative_cap is None
-                else str(config.tolerance.relative_cap),
-                "inclusive": config.tolerance.inclusive,
-            },
-            "date_granularity": config.date_granularity,
-            "account_column": config.account_column or "",
-            "mode": mode,
-        },
-        "files": {
-            "a": left.as_json(),
-            "b": right.as_json(),
-        },
-        "summary": {
-            "matched": result.matched,
-            "differences": len(differences),
-            "notes": len(result.notes),
-            "exit_code": exit_code_for(result),
-            "codes": {
-                code: count
-                for code, count in result.stats.items()
-                if code not in ("paired", "identical_pairs")
-            },
-            "counters": {
-                code: count
-                for code, count in result.stats.items()
-                if code in ("paired", "identical_pairs")
-            },
-            "compared_columns": list(result.compared_columns),
-            "ignored_columns": list(result.ignored_columns),
-        },
-        "differences": [_finding_dict(finding) for finding in differences],
-        "notes": [_finding_dict(finding) for finding in result.notes],
-        "decisions": [_decision_dict(decision) for decision in result.decisions],
-        "bad_rows": [_row_dict(record) for record in result.bad_rows],
-    }
-    return json.dumps(payload, indent=2, sort_keys=False)
+    return "".join(iter_json(result, config, left, right, mode))

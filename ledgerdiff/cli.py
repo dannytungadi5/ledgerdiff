@@ -23,7 +23,8 @@ from .matching import (
 from .model import InputError, UsageError
 from . import budget
 from .partition import PartitionNotPossible, match_by_account
-from .report import SideView, escape_text, render_json, render_text
+from .report import SideView, escape_text, iter_json, render_text
+from .spool import Spool
 from .status import (
     EXIT_INPUT,
     EXIT_OK,
@@ -510,12 +511,13 @@ def _silence_stdout() -> None:
         pass
 
 
-def _write(text: str) -> None:
+def _write(text: str, flush: bool = True) -> None:
     """Write the report, turning any failure into an output status."""
 
     try:
         sys.stdout.write(text)
-        sys.stdout.flush()
+        if flush:
+            sys.stdout.flush()
     except (BrokenPipeError, OSError) as error:
         raise OutputError(str(error))
 
@@ -525,6 +527,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args = parser.parse_args(argv)
     raw_argv = list(sys.argv[1:] if argv is None else argv)
 
+    spool = None
+    status = None
     try:
         _apply_config_file(args, raw_argv)
         config = _config_from_args(args)
@@ -583,6 +587,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         )
         if refusal is not None:
             raise InputError(refusal)
+        # Findings and decisions are written out as the run makes them, so the
+        # report is read back from disk instead of being held in memory. The
+        # directory is thrown away when the run ends, however it ends. A
+        # machine with no writable temporary directory still gets its report:
+        # the run falls back to holding them in memory, which is slower and
+        # heavier but never wrong.
+        try:
+            spool = Spool()
+        except OSError:
+            spool = None
         if left_is_dir:
             left = prepare_directory(
                 args.left,
@@ -615,6 +629,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         args.left,
                         args.right,
                         config,
+                        spool=spool,
                         read_options={
                             "delimiter": delimiter,
                             "encoding": args.encoding,
@@ -659,7 +674,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     decimal_separator=decimal_b,
                     thousands_separator=thousands_b,
                 )
-                result = match(left, right, config)
+                result = match(left, right, config, spool=spool)
         if args.explain_key is not None:
             lines = explain_key(left, right, config, args.explain_key)
             if not lines:
@@ -673,7 +688,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if args.write_config:
             _write_settings(Path(args.write_config), args)
         if args.format == "json":
-            _write(render_json(result, config, left, right, mode=mode) + "\n")
+            for piece in iter_json(result, config, left, right, mode=mode):
+                _write(piece, flush=False)
+            _write("\n")
         else:
             _write(
                 render_text(
@@ -687,6 +704,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 )
                 + "\n"
             )
+        status = exit_code_for(result)
     except MemoryError:
         _silence_stdout()
         sys.stderr.write(
@@ -710,8 +728,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     except OSError as error:
         sys.stderr.write("ledgerdiff: %s\n" % error)
         return EXIT_INPUT
+    finally:
+        if spool is not None:
+            spool.close()
 
-    return exit_code_for(result)
+    return status
 
 
 if __name__ == "__main__":  # pragma: no cover

@@ -35,6 +35,7 @@ from .records import (
     prepare_directory,
     prepare_table,
 )
+from .spool import IdResolver, Log, Spool, decision_digest, row_fingerprint
 
 __all__ = [
     "Finding",
@@ -132,25 +133,33 @@ class KeyDecision:
         return len(self.pairs)
 
 
-@dataclass
 class MatchResult:
-    matched: int = 0
-    findings: List[Finding] = field(default_factory=list)
-    stats: Dict[str, int] = field(default_factory=dict)
-    decisions: List[KeyDecision] = field(default_factory=list)
-    bad_rows: List[Record] = field(default_factory=list)
-    compared_columns: List[str] = field(default_factory=list)
-    compared_keys: List[str] = field(default_factory=list)
-    ignored_columns: List[str] = field(default_factory=list)
-    column_names: Dict[str, str] = field(default_factory=dict)
+    """What one reconciliation decided, in the order it decided it.
+
+    Findings and decisions live in a :class:`~ledgerdiff.spool.Log`, which
+    holds them in memory or on disk depending on how the run was started. The
+    report reads either one the same way, so a caller cannot tell them apart
+    except by the peak memory the run needed.
+    """
+
+    def __init__(self, spool: Optional[Spool] = None) -> None:
+        self.matched: int = 0
+        self.findings = Log("finding", spool)
+        self.stats: Dict[str, int] = {}
+        self.decisions = Log("decision", spool)
+        self.bad_rows: List[Record] = []
+        self.compared_columns: List[str] = []
+        self.compared_keys: List[str] = []
+        self.ignored_columns: List[str] = []
+        self.column_names: Dict[str, str] = {}
 
     @property
-    def differences(self) -> List[Finding]:
-        return [finding for finding in self.findings if finding.severity == "difference"]
+    def differences(self):
+        return self.findings.view("difference")
 
     @property
-    def notes(self) -> List[Finding]:
-        return [finding for finding in self.findings if finding.severity == "note"]
+    def notes(self):
+        return self.findings.view("note")
 
 def _header_map(prepared: Prepared) -> Dict[str, str]:
     """Canonical column name to the spelling this side uses for it."""
@@ -503,6 +512,7 @@ def match(
     config: MatchConfig,
     plan: Optional[ColumnPlan] = None,
     defer_ids: bool = False,
+    spool: Optional[Spool] = None,
 ) -> MatchResult:
     """Reconcile two prepared tables.
 
@@ -512,7 +522,7 @@ def match(
     comparison is decided once for the file rather than once per account.
     """
 
-    result = MatchResult()
+    result = MatchResult(spool)
     stats: Counter = Counter()
 
     for prepared in (left, right):
@@ -642,6 +652,7 @@ def match(
                     compared_keys,
                     result.column_names,
                 ):
+                    _stamp_decision(finding, decision)
                     result.findings.append(finding)
                     stats[finding.code] += 1
 
@@ -709,6 +720,7 @@ def match(
                 compared_keys,
                 result.column_names,
             ):
+                _stamp_decision(finding, decision)
                 result.findings.append(finding)
                 stats[finding.code] += 1
 
@@ -718,29 +730,29 @@ def match(
 
         for record in unpaired_left:
             all_unpaired_left.append(record)
-            result.findings.append(
-                Finding(
-                    code="only_in_a",
-                    severity="difference",
-                    key=key_text,
-                    message="present only in %s" % left.table.path,
-                    line_a=record.line,
-                    detail={**_describe_record(record), "account": record.account or ""},
-                )
+            finding = Finding(
+                code="only_in_a",
+                severity="difference",
+                key=key_text,
+                message="present only in %s" % left.table.path,
+                line_a=record.line,
+                detail={**_describe_record(record), "account": record.account or ""},
             )
+            _stamp_decision(finding, decision)
+            result.findings.append(finding)
             stats["only_in_a"] += 1
         for record in unpaired_right:
             all_unpaired_right.append(record)
-            result.findings.append(
-                Finding(
-                    code="only_in_b",
-                    severity="difference",
-                    key=key_text,
-                    message="present only in %s" % right.table.path,
-                    line_b=record.line,
-                    detail={**_describe_record(record), "account": record.account or ""},
-                )
+            finding = Finding(
+                code="only_in_b",
+                severity="difference",
+                key=key_text,
+                message="present only in %s" % right.table.path,
+                line_b=record.line,
+                detail={**_describe_record(record), "account": record.account or ""},
             )
+            _stamp_decision(finding, decision)
+            result.findings.append(finding)
             stats["only_in_b"] += 1
 
     if config.double_post_hint:
@@ -760,8 +772,7 @@ def match(
     if not defer_ids:
         # A partitioned run assigns ids once, over the merged result, so an id
         # never depends on which account was reconciled first.
-        _assign_decision_ids(result.decisions)
-        _link_decisions(result)
+        _finalise(result)
     result.stats = dict(stats)
     return result
 
@@ -777,139 +788,109 @@ def _stamp_decision(finding: Finding, decision: KeyDecision) -> None:
     finding.decision_ids = [decision]
 
 
-def _decision_digest(decision: KeyDecision) -> str:
-    """One digest over what a decision decides: its account and its key parts."""
+def _id_plan(digests: Sequence[str]) -> Tuple[int, bool]:
+    """How much of a digest an id needs, and whether two decisions share one.
 
-    digest = hashlib.sha1()
-    digest.update((decision.account or "").encode("utf-8"))
-    digest.update(b"\x00")
-    for part in decision.key_parts:
-        digest.update(part.encode("utf-8"))
-        digest.update(b"\x1f")
-    return digest.hexdigest()
-
-
-def _row_fingerprint(decision: KeyDecision) -> str:
-    """A digest over the rows a decision holds, in an order that is not discovery order."""
-
-    rows = []
-    for left_record, right_record in decision.pairs:
-        rows.append("a%d:b%d" % (left_record.line, right_record.line))
-    for record in decision.left_only:
-        rows.append("a%d:" % record.line)
-    for record in decision.right_only:
-        rows.append("b%d:" % record.line)
-    digest = hashlib.sha1("\n".join(sorted(rows)).encode("utf-8"))
-    return digest.hexdigest()
-
-
-def _assign_decision_ids(decisions: List[KeyDecision]) -> None:
-    """Give each decision an id that depends on what it decides, not on order.
-
-    Eight hex digits is 32 bits, which is small enough that two different groups
-    can share a prefix. The build before this one broke such a tie with a
-    counter, so which of the two carried the suffix depended on the order the
-    decisions were discovered in, and the same run over the same data could name
-    a group differently once that order changed.
-
-    The length now grows for the whole set instead: every id is the shortest
-    prefix of its own digest that no other decision in the run shares, so a tie
-    is broken by content. Two decisions that share a whole digest share an
-    account and a key as well; those are separated by a digest of the rows they
-    hold, taken in a sorted order, and never by position.
+    Eight hex digits is 32 bits, small enough that two different groups can
+    share a prefix, so the length grows for the whole set at once: every id is
+    the shortest prefix of its own digest that no other decision in the run
+    shares, and a tie is broken by content rather than by discovery order.
     """
 
-    digests = [_decision_digest(decision) for decision in decisions]
     if not digests:
-        return
+        return 8, False
     width = 8
     full = len(digests[0])
     while width < full:
-        identifiers = [digest[:width] for digest in digests]
-        if len(set(identifiers)) == len(identifiers):
+        if len({digest[:width] for digest in digests}) == len(digests):
             break
         width += 2
-    identifiers = [digest[:width] for digest in digests]
-    if len(set(identifiers)) != len(identifiers):
-        identifiers = [
-            "%s-%s" % (identifier, _row_fingerprint(decision)[:6])
-            for identifier, decision in zip(identifiers, decisions)
-        ]
-    for decision, identifier in zip(decisions, identifiers):
-        decision.decision_id = "d" + identifier
+    shared = len({digest[:width] for digest in digests}) != len(digests)
+    return width, shared
 
 
-def _link_decisions(result: MatchResult) -> None:
-    """Point every finding at the decision it comes from.
+class _DecisionIndex:
+    """Where a finding with no decision of its own can find one."""
 
-    A row finding names the decision whose group holds that row. A finding with
-    no row of its own falls back to its key, then to its account, so a balance
-    finding names every decision of that account.
+    def __init__(self, decisions: Log) -> None:
+        self.by_row: Dict[Tuple[str, int], str] = {}
+        self.by_key: Dict[str, List[Tuple[Optional[str], str]]] = {}
+        self.by_account: Dict[str, List[str]] = {}
+        for digest, account, key_text, rows in decisions.index_rows():
+            self.by_key.setdefault(key_text, []).append((account, digest))
+            if account is not None:
+                self.by_account.setdefault(account, []).append(digest)
+            for side, line in rows:
+                self.by_row[(side, line)] = digest
+
+
+def _field(finding, name: str):
+    """One attribute of a finding, held either as an object or as a spool line."""
+
+    if isinstance(finding, dict):
+        return finding.get(name)
+    return getattr(finding, name)
+
+
+def _chosen_ids(finding, index: _DecisionIndex) -> List[str]:
+    """The decisions one finding names, by the row it sits on, its key, or its account."""
+
+    chosen: List[str] = []
+    seen: set = set()
+
+    def take(digest: str) -> None:
+        if digest in seen:
+            return
+        seen.add(digest)
+        chosen.append(digest)
+
+    for side, line in (("a", _field(finding, "line_a")), ("b", _field(finding, "line_b"))):
+        if line is not None and (side, line) in index.by_row:
+            take(index.by_row[(side, line)])
+    detail = _field(finding, "detail") or {}
+    account = detail.get("account") or ""
+    if not chosen:
+        candidates = index.by_key.get(_field(finding, "key"), [])
+        if len({candidate for candidate, _digest in candidates}) > 1 and not account:
+            # The same key text in more than one account: the text alone no
+            # longer names a group, so this finding is left without a decision
+            # rather than pointed at another account's.
+            candidates = []
+        for candidate, digest in candidates:
+            if account and candidate and account != candidate:
+                continue
+            take(digest)
+    if not chosen:
+        for digest in index.by_account.get(_field(finding, "key"), []):
+            take(digest)
+    if not chosen and account:
+        for digest in index.by_account.get(account, []):
+            take(digest)
+    return sorted(chosen)
+
+
+def _finalise(result: MatchResult) -> None:
+    """Give every decision its id and point every finding at the ones it covers.
+
+    A finding that named its decision when it was made keeps that decision; one
+    that did not is placed by the row it sits on, then by its key, then by its
+    account. The index for that is only built when such a finding exists.
     """
 
-    by_key: Dict[str, List[KeyDecision]] = {}
-    by_account: Dict[str, List[KeyDecision]] = {}
-    by_row: Dict[Tuple[str, int], KeyDecision] = {}
-    for decision in result.decisions:
-        by_key.setdefault(decision.key_text, []).append(decision)
-        if decision.account is not None:
-            by_account.setdefault(decision.account, []).append(decision)
-        for left_record, right_record in decision.pairs:
-            by_row[(left_record.side, left_record.line)] = decision
-            by_row[(right_record.side, right_record.line)] = decision
-        for record in decision.left_only + decision.right_only:
-            by_row[(record.side, record.line)] = decision
-
-    for finding in result.findings:
-        if finding.decision_ids and isinstance(finding.decision_ids[0], KeyDecision):
-            stamped = sorted(
-                decision.decision_id
-                for decision in finding.decision_ids
-                if isinstance(decision, KeyDecision)
-            )
-            finding.decision_ids = stamped
-            finding.decision_id = stamped[0] if len(stamped) == 1 else ""
-            continue
-        chosen: List[KeyDecision] = []
-        seen: set = set()
-
-        def take(decision: KeyDecision) -> None:
-            # Identity, not equality: comparing decisions compares their whole
-            # pair lists, which turns a large account into a quadratic scan.
-            key = id(decision)
-            if key in seen:
-                return
-            seen.add(key)
-            chosen.append(decision)
-
-        for side, line in (
-            ("a", finding.line_a),
-            ("b", finding.line_b),
-        ):
-            if line is not None and (side, line) in by_row:
-                take(by_row[(side, line)])
-        account = (finding.detail or {}).get("account") or ""
-        if not chosen:
-            candidates = by_key.get(finding.key, [])
-            if len({decision.account for decision in candidates}) > 1 and not account:
-                # The same key text in more than one account: the text alone no
-                # longer names a group, so this finding is left without a
-                # decision rather than pointed at another account's.
-                candidates = []
-            for decision in candidates:
-                if account and decision.account and account != decision.account:
-                    continue
-                take(decision)
-        if not chosen:
-            for decision in by_account.get(finding.key, []):
-                take(decision)
-        if not chosen and account:
-            for decision in by_account.get(account, []):
-                take(decision)
-        # Sorted, so an aggregate lists the same ids in the same order however the
-        # rows arrived: the set was already stable, the printed order was not.
-        finding.decision_ids = sorted(decision.decision_id for decision in chosen)
-        finding.decision_id = finding.decision_ids[0] if len(finding.decision_ids) == 1 else ""
+    digests = result.decisions.digests()
+    width, shared = _id_plan(digests)
+    fingerprints = result.decisions.fingerprints(digests) if shared else {}
+    resolver = IdResolver(width, shared, fingerprints)
+    result.decisions.attach(resolver)
+    result.findings.attach(resolver)
+    pending = result.findings.unstamped()
+    if not pending:
+        return
+    index = _DecisionIndex(result.decisions)
+    for position, finding in pending:
+        result.findings.assign(
+            position, [resolver.id_for(digest) for digest in _chosen_ids(finding, index)]
+        )
 
 
 def explain_decision(
