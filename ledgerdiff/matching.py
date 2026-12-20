@@ -27,7 +27,7 @@ from .findings import (
     _field_order_findings,
     _problem_message,
 )
-from .model import canonical_decimal, decimal_policy, format_decimal, normalize_header
+from .model import InputError, canonical_decimal, decimal_policy, format_decimal, normalize_header
 from .records import (
     Prepared,
     Record,
@@ -50,6 +50,12 @@ __all__ = [
 ]
 
 MAX_ENUMERATED_GROUP = 7
+# Above this many rows on one side, one key group costs more memory than the
+# guard can see: the greedy pass builds every candidate pair, which is the
+# product of the two sides. A group of 1,000 by 1,000 reached 835 MiB from a
+# 100 KB file, and 2,000 by 2,000 was killed by the kernel. The cap turns that
+# into a refusal that names the key, the counts and the flag.
+MAX_GROUP_ROWS = 400
 
 @dataclass
 class Tolerance:
@@ -296,7 +302,22 @@ def _assign(
 
     notes: List[Tuple[str, str]] = []
 
-    if max(len(smaller), len(larger)) > config.max_group_size:
+    biggest = max(len(smaller), len(larger))
+    if biggest > MAX_GROUP_ROWS:
+        raise InputError(
+            "key %r appears %d time(s) in one file and %d time(s) in the other, above the "
+            "limit of %d rows per key; a group that size costs memory as the product of the "
+            "two sides, so it is refused rather than attempted. Split the file by account or "
+            "by key and compare the parts"
+            % (
+                (left_rows[0].key if left_rows else right_rows[0].key),
+                len(left_rows),
+                len(right_rows),
+                MAX_GROUP_ROWS,
+            )
+        )
+
+    if biggest > config.max_group_size:
         candidates = []
         for small_index in range(len(smaller)):
             for large_index in range(len(larger)):
