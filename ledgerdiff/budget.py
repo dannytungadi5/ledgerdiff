@@ -31,6 +31,10 @@ split.
     16-byte rows, 100,000, dates 20260101      3.2 MB both             527.0 MiB                 -
     16-byte rows, 100,000, dates 1/1/26        3.2 MB both         634.8-635.1 MiB                 -
     the example pair, 4 rows a side, 582 bytes in all                        19.3 MiB                 -
+    50 columns, 20,000                       4.5 MB both           289.2 MiB                 -
+    200 columns, 20,000                     16.5 MB both           838.4 MiB                 -
+    5,000 columns, 600                      12.1 MB both           537.9 MiB                 -
+    50,000 columns, 100                     20.7 MB both         1,031.2 MiB                 -
 
 The row counts differ between lines because the first set of runs used 100,000
 rows a side and the shapes added when the row term was fitted used 200,000 and
@@ -51,6 +55,12 @@ PARTITIONED_BYTES_PER_ROW = 2136
 PARTITIONED_PER_BYTE = 4.05
 WHOLE_FILE_BYTES_PER_ROW = 3090
 WHOLE_FILE_PER_BYTE = 4.18
+# The two terms above were fitted on four column rows, and a wide ledger costs
+# memory per cell that neither of them sees: a 20,000 by 50 pair is 4.5 MB and
+# 289.2 MiB of peak, a 100 by 50,000 pair is 20.7 MB and 1,031.2 MiB. The residual
+# on those two is 64 and 96 bytes a cell, so this term is 120 bytes a cell with
+# the margin, measured on the four wide shapes in the table below.
+CELL_BYTES = 120
 FLOOR_BYTES = 32 * 1024 * 1024
 
 MIB = 1024 * 1024
@@ -110,6 +120,33 @@ def count_rows(path: str, max_bytes: Optional[int] = None) -> int:
     return max(0, counted - 1)
 
 
+def count_cells(paths: Iterable[str], max_bytes: Optional[int] = None) -> int:
+    """The cells in every file: the header's width times the data rows.
+
+    The width is the header's field count, read from the first line and the
+    delimiter that line uses, and the rows are the ones the guard already
+    counts. A file that cannot be opened contributes nothing, which is what the
+    byte and row counts do too.
+    """
+
+    total_cells = 0
+    for path in paths:
+        if not Path(path).is_file():
+            continue
+        rows = count_rows(path, max_bytes)
+        if rows <= 0:
+            continue
+        try:
+            with open(path, "rb") as handle:
+                head = handle.readline(1 << 20)
+        except OSError:
+            continue
+        text = head.decode("utf-8", "replace").rstrip("\r\n")
+        width = max(text.count(mark) for mark in (",", ";", "\t", "|")) + 1
+        total_cells += width * rows
+    return total_cells
+
+
 def measure(
     paths: Iterable[str], max_bytes: Optional[int] = None
 ) -> Tuple[int, int]:
@@ -151,8 +188,10 @@ def directory_files(
     return total_bytes, total_rows
 
 
-def estimate_peak_bytes(total_bytes: int, total_rows: int, partitioned: bool) -> int:
-    """The peak this pair is expected to need, from its rows and its bytes."""
+def estimate_peak_bytes(
+    total_bytes: int, total_rows: int, partitioned: bool, total_cells: int = 0
+) -> int:
+    """The peak this pair is expected to need, from its cells, rows and bytes."""
 
     if partitioned:
         per_row, per_byte = PARTITIONED_BYTES_PER_ROW, PARTITIONED_PER_BYTE
@@ -160,7 +199,8 @@ def estimate_peak_bytes(total_bytes: int, total_rows: int, partitioned: bool) ->
         per_row, per_byte = WHOLE_FILE_BYTES_PER_ROW, WHOLE_FILE_PER_BYTE
     by_rows = per_row * max(total_rows, 0)
     by_bytes = per_byte * max(total_bytes, 0)
-    return FLOOR_BYTES + int(by_rows + by_bytes)
+    by_cells = CELL_BYTES * max(total_cells, 0)
+    return FLOOR_BYTES + int(by_rows + by_bytes + by_cells)
 
 
 def available_bytes() -> Optional[int]:
@@ -202,6 +242,7 @@ def check(
     partitioned: bool,
     available: Optional[int] = None,
     allow: bool = False,
+    total_cells: int = 0,
 ) -> Optional[str]:
     """The refusal message for a pair that cannot fit, or None when it can.
 
@@ -213,7 +254,7 @@ def check(
         return None
     if available is None:
         return None
-    estimate = estimate_peak_bytes(total_bytes, total_rows, partitioned)
+    estimate = estimate_peak_bytes(total_bytes, total_rows, partitioned, total_cells)
     if estimate <= available:
         return None
     if partitioned:
