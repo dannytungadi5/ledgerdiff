@@ -572,6 +572,7 @@ def match(left: Prepared, right: Prepared, config: MatchConfig) -> MatchResult:
                     stats[finding.code] += 1
 
         for finding in _duplicate_findings(key_text, buckets_left, buckets_right, left, right):
+            _stamp_decision(finding, decision)
             result.findings.append(finding)
             stats[finding.code] += 1
 
@@ -592,9 +593,11 @@ def match(left: Prepared, right: Prepared, config: MatchConfig) -> MatchResult:
                 explained_right.add(id(record))
 
         for finding in _field_order_findings(key_text, "a", left_rows, left.table.path):
+            _stamp_decision(finding, decision)
             result.findings.append(finding)
             stats[finding.code] += 1
         for finding in _field_order_findings(key_text, "b", right_rows, right.table.path):
+            _stamp_decision(finding, decision)
             result.findings.append(finding)
             stats[finding.code] += 1
 
@@ -685,6 +688,18 @@ def match(left: Prepared, right: Prepared, config: MatchConfig) -> MatchResult:
     result.stats = dict(stats)
     return result
 
+def _stamp_decision(finding: Finding, decision: KeyDecision) -> None:
+    """Name the decision a group finding came from, at the moment it is created.
+
+    The flattened key text is not unique, so a finding that waited for the
+    linking pass could be attributed to a group it does not belong to.
+    """
+
+    # The id is assigned after every decision exists, so hold the decision here
+    # and let the linking pass turn it into an id.
+    finding.decision_ids = [decision]
+
+
 def _assign_decision_ids(decisions: List[KeyDecision]) -> None:
     """Give each decision an id that depends on what it decides, not on order."""
 
@@ -727,6 +742,15 @@ def _link_decisions(result: MatchResult) -> None:
             by_row[(record.side, record.line)] = decision
 
     for finding in result.findings:
+        if finding.decision_ids and isinstance(finding.decision_ids[0], KeyDecision):
+            stamped = [
+                decision.decision_id
+                for decision in finding.decision_ids
+                if isinstance(decision, KeyDecision)
+            ]
+            finding.decision_ids = stamped
+            finding.decision_id = stamped[0] if len(stamped) == 1 else ""
+            continue
         chosen: List[KeyDecision] = []
 
         def take(decision: KeyDecision) -> None:
@@ -764,22 +788,33 @@ def explain_decision(
     re-paired here, so the explanation cannot disagree with the verdict.
     """
 
-    accounts = {
-        decision.account for decision in result.decisions if decision.account is not None
-    }
-    if any(decision.decision_id == key_value for decision in result.decisions):
-        selector = "decision id"
-    elif key_value in accounts:
-        selector = "account"
-    else:
-        selector = "key"
-    chosen = [
-        decision
-        for decision in result.decisions
-        if (selector == "decision id" and decision.decision_id == key_value)
-        or (selector == "account" and decision.account == key_value)
-        or (selector == "key" and decision.key_text == key_value)
+    by_id = [d for d in result.decisions if d.decision_id == key_value]
+    by_account = [
+        d for d in result.decisions if d.account is not None and d.account == key_value
     ]
+    by_key = [d for d in result.decisions if d.key_text == key_value]
+    namespaces = [
+        (name, matches)
+        for name, matches in (
+            ("decision id", by_id),
+            ("account", by_account),
+            ("key", by_key),
+        )
+        if matches
+    ]
+    if len(namespaces) > 1:
+        # One token, several namespaces: say so and explain every match rather
+        # than silently letting the first one win and hiding the others.
+        selector = "ambiguous"
+        chosen = []
+        for _name, matches in namespaces:
+            for decision in matches:
+                if decision not in chosen:
+                    chosen.append(decision)
+    elif namespaces:
+        selector, chosen = namespaces[0]
+    else:
+        selector, chosen = "none", []
     bad = [
         record
         for record in result.bad_rows
@@ -788,7 +823,13 @@ def explain_decision(
     if not chosen and not bad:
         return []
 
-    lines: List[str] = ["selector: %s %r" % (selector, key_value), ""]
+    lines: List[str] = ["selector: %s %r" % (selector, key_value)]
+    if selector == "ambiguous":
+        lines.append(
+            "  this token matches more than one kind of selector: %s; every match is explained below"
+            % ", ".join("%s (%d)" % (name, len(matches)) for name, matches in namespaces)
+        )
+    lines.append("")
     for record in bad:
         lines.append(
             "key: %s  unreadable row  problems: %s"
