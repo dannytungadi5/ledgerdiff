@@ -218,3 +218,12 @@ A single unpaired row whose amount and date match a paired row under another key
 
 - Code: `ledgerdiff/matching.py` (`_double_post_findings`, `MatchConfig.double_post_hint`)
 - Tests: `tests/test_features.py::DoublePost`
+
+## 32. Every published number comes from one recorded run
+
+Two documents quote the same measurements, and a number typed into both by hand drifts: an earlier build published a test count in the README that the suite had already passed. So the numbers are data now. `record_evidence.py` runs the four published commands, keeps both the numbers they printed and the text they printed, and writes them to `evidence.json` with the window they ran in. `render_evidence.py` renders that file into `README.md` and `RESULTS.md` between marker comments, and `--check` exits non-zero when either document is stale. `verify.py` runs that check as its seventh check, so a stale number fails the same command a judge runs.
+
+The commands have a dependency: `verify.py` reads the documents, and the documents quote `verify.py`'s result. `record_evidence.py` resolves it by running verify, rendering, and running verify again until the transcript stops changing, then recording that settled transcript, and exiting non-zero if a check is still failing. Prose that used to quote a number now points at the generated table instead.
+
+- Code: `record_evidence.py`, `render_evidence.py`, `evidence.json`, `verify.py` (`_check_evidence`)
+- Tests: `python3 verify.py` (check `docs from evidence`), `python3 render_evidence.py --check`
