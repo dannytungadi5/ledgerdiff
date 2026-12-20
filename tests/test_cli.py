@@ -118,6 +118,40 @@ class CliTest(TempDirTestCase):
         ):
             self.assertIn(expected, completed.stdout)
 
+    def test_results_do_not_depend_on_file_names(self) -> None:
+        a_text = "id,amount,date\nA1,10.00,2026-01-01\nA2,20.00,2026-01-02\n"
+        b_text = "id,amount,date\nA1,10.50,2026-01-01\nA3,20.00,2026-01-02\n"
+        named = run_cli(
+            [write_file(self.path("a.csv"), a_text), write_file(self.path("b.csv"), b_text)]
+        )
+        neutral = run_cli(
+            [
+                write_file(self.path("left-01.dat"), a_text),
+                write_file(self.path("right-01.dat"), b_text),
+            ]
+        )
+        self.assertEqual(named.returncode, neutral.returncode)
+        self.assertEqual(
+            named.stdout.replace("a.csv", "X").replace("b.csv", "X"),
+            neutral.stdout.replace("left-01.dat", "X").replace("right-01.dat", "X"),
+        )
+
+    def test_file_extension_is_ignored(self) -> None:
+        left = write_file(self.path("ledger.json"), "id,amount,date\nA1,10,2026-01-01\n")
+        right = write_file(self.path("ledger.xlsx"), "id,amount,date\nA1,10,2026-01-01\n")
+        completed = run_cli([left, right])
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+
+    def test_output_is_deterministic_across_runs(self) -> None:
+        left, right = self.pair(
+            "id,amount,date\nA1,10.00,2026-01-01\nA2,20.00,2026-01-02\n",
+            "id,amount,date\nA1,10.50,2026-01-01\nA3,20.00,2026-01-02\n",
+        )
+        first = run_cli([left, right])
+        second = run_cli([left, right])
+        self.assertEqual(first.stdout, second.stdout)
+        self.assertEqual(first.returncode, second.returncode)
+
     @unittest.skipIf(os.environ.get("LEDGERDIFF_NESTED") == "1", "nested clean checkout run")
     def test_single_command_runs_from_a_clean_checkout(self) -> None:
         target = self.dir / "checkout"
