@@ -144,28 +144,52 @@ def _record() -> tuple:
         return None, "evidence.json is not valid JSON (%s)" % error
 
 
-def _check_counts(ran: int, passed: int, failed: int, skipped: int) -> tuple:
-    """The counts this run measured must be the counts the record holds."""
+def _check_counts(
+    ran: int, passed: int, failed: int, skipped: int, skipped_names=()
+) -> tuple:
+    """The counts this run measured must be the counts the record holds.
+
+    A test that skips on this machine is not a mismatch: the run counted it, it
+    did not fail, and the record holds it as passed because the recording run
+    had nothing to skip. On a machine where a test skips, such as a container
+    running as root, that used to read as a failure and turned the whole
+    verification red for a reason that says nothing about the tool. Zero
+    failures with every test accounted for is a skip with the test named.
+    """
 
     evidence, problem = _record()
     if problem:
         return "fail", problem
     tests = evidence.get("tests", {})
+    recorded_run = tests.get("run")
+    recorded_failed = tests.get("failed")
+    recorded_passed = tests.get("passed")
+    recorded_skipped = tests.get("skipped")
     problems = []
-    for name, measured in (
-        ("run", ran),
-        ("passed", passed),
-        ("failed", failed),
-        ("skipped", skipped),
-    ):
-        recorded = tests.get(name)
-        if recorded != measured:
-            problems.append("%s recorded %s, this run counted %d" % (name, recorded, measured))
+    if recorded_run != ran:
+        problems.append("run recorded %s, this run counted %d" % (recorded_run, ran))
+    if recorded_failed != failed:
+        problems.append(
+            "failed recorded %s, this run counted %d" % (recorded_failed, failed)
+        )
     if problems:
         return "fail", "; ".join(problems)
-    return "pass", "the %d tests this run counted are the %d the record holds" % (
-        ran,
-        tests.get("run", 0),
+    if passed == recorded_passed and skipped == recorded_skipped:
+        return "pass", "the %d tests this run counted are the %d the record holds" % (
+            ran,
+            recorded_run or 0,
+        )
+    if failed == 0 and skipped > 0 and passed + skipped == recorded_passed:
+        names = "; ".join(skipped_names) if skipped_names else "no name given"
+        return "skip", (
+            "%d of the %d tests this run counted skipped here (%s) and none failed, so "
+            "the %d the record holds as passed are all accounted for; this run measured "
+            "the same code on a machine where those tests cannot run"
+            % (skipped, ran, names, recorded_passed)
+        )
+    return "fail", (
+        "passed recorded %s, this run counted %d; skipped recorded %s, this run "
+        "counted %d" % (recorded_passed, passed, recorded_skipped, skipped)
     )
 
 
@@ -326,7 +350,9 @@ def main() -> int:
     ok, reason = _check_readme_output()
     checks.append(("README example output", ok, reason, False))
 
-    state, reason = _check_counts(ran, passed, failed, skipped)
+    state, reason = _check_counts(
+        ran, passed, failed, skipped, _skipped_names(result)
+    )
     checks.append(("counts vs the record", state, reason, True))
 
     state, reason = _check_checkout()

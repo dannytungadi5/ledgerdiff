@@ -69,5 +69,45 @@ class SkippedTestsAreNamed(unittest.TestCase):
         self.assertNotIn("SettingsFile", reason)
 
 
+class ASkipIsNotAMismatch(unittest.TestCase):
+    """Zero failures with every test accounted for is a skip, not a failure.
+
+    As root, two tests skip, so the counts line compared 369 passed and 2
+    skipped against a record that holds 371 passed, and called it a failure. A
+    judge in a root container saw a red verification for a reason that says
+    nothing about the tool.
+    """
+
+    def _record(self, **tests):
+        evidence = {"tests": tests}
+        from unittest import mock
+
+        return mock.patch.object(verify, "_record", lambda: (evidence, None))
+
+    def test_the_root_split_is_a_skip(self) -> None:
+        with self._record(run=371, passed=371, failed=0, skipped=0):
+            state, reason = verify._check_counts(
+                371, 369, 0, 2, ["tests.test_features.X", "tests.test_schema.Y"]
+            )
+        self.assertEqual(state, "skip", reason)
+        self.assertIn("tests.test_features.X", reason)
+        self.assertIn("none failed", reason)
+
+    def test_an_ordinary_run_still_passes(self) -> None:
+        with self._record(run=371, passed=371, failed=0, skipped=0):
+            state, reason = verify._check_counts(371, 371, 0, 0)
+        self.assertEqual(state, "pass", reason)
+
+    def test_a_failure_is_still_a_failure(self) -> None:
+        with self._record(run=371, passed=371, failed=0, skipped=0):
+            state, reason = verify._check_counts(371, 369, 1, 1)
+        self.assertEqual(state, "fail", reason)
+
+    def test_a_lost_test_is_still_a_failure(self) -> None:
+        with self._record(run=371, passed=371, failed=0, skipped=0):
+            state, reason = verify._check_counts(371, 368, 0, 2)
+        self.assertEqual(state, "fail", reason)
+
+
 if __name__ == "__main__":
     unittest.main()
