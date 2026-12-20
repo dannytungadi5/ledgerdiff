@@ -20,7 +20,7 @@ cd ledgerdiff
 python3 -m ledgerdiff examples/ledger_a.csv examples/ledger_b.csv
 ```
 
-Python 3.10 or newer, standard library only. There is nothing to install: no packages, no account, no key, no network access, no cost.
+Python 3.10 or newer, standard library only. There is nothing to install: no packages, no account, no key, no network access, no cost. `requires-python` in `pyproject.toml` states the versions the tool is meant to run on; the versions that are actually proven are the three the workflow runs, 3.10, 3.11 and 3.12, on every push.
 
 Run the tests with one command:
 
@@ -30,7 +30,7 @@ python3 -m unittest discover -s tests -t .
 
 <!-- evidence:tests:start -->
 
-239 tests, about 13 seconds.
+252 tests, about 15 seconds.
 
 <!-- evidence:tests:end -->
 
@@ -42,7 +42,26 @@ Self verification, also one command:
 python3 verify.py
 ```
 
-It runs the suite, reconciles the example ledgers, throws a hostile input at the CLI, checks that the example output in this README is what the command prints today, and checks that every number in this README and in `RESULTS.md` matches one recorded run. It prints a pass or fail count with the date.
+It runs the suite, reconciles the example ledgers, throws a hostile input at the CLI, checks that the example output in this README is what the command prints today, checks that the recorded run in `evidence.json` still describes this tree, and checks that every number in this README and in `RESULTS.md` matches that record. It prints a pass or fail count with the date.
+
+## Verification and benchmark results
+
+The table below is generated from `evidence.json`, which one run wrote, so it cannot drift from the run. The record also carries the commit it was taken from, whether the working tree was clean, and a fingerprint of every file in it, so the numbers are tied to a tree rather than to a session. `python3 verify.py` re-runs the suite on the tree it is given and fails when the recorded run no longer describes that tree, and `python3 record_evidence.py --fingerprint` prints the fingerprint of a checkout, so the claim can be checked without trusting this page. The run was made from a fresh clone in a new virtual environment with no packages installed, and the date, window and Python version it used are in the table and in `RESULTS.md`.
+
+<!-- evidence:table:start -->
+
+| Item | Command | What the last run measured |
+| ---- | ------- | -------------------------- |
+| Test suite | `python3 -m unittest discover -s tests -t .` | 252 discovered, 252 ran, 252 passed, 0 failed, 0 errors, 0 skipped, 14.948 s |
+| Self verification | `python3 verify.py` | 6/6 checks passed, 0 failed, 252 tests ran |
+| Benchmark | `python3 benchmark.py` | 20000 rows against 19626 rows, 1197 differences, 2.600 s, peak memory 123.1 MiB |
+| Fuzz run | `python3 fuzz.py --cases 300` | 300 cases from 7 corpus files, 0 crashes, 0 timeouts, 19.013 s |
+
+Measured on 2026-12-20, 08:47 to 08:49 UTC, Python 3.10.12, on the tree with fingerprint `cc7535aa2aafe1cc7595ab09cd0b1901f97b90f7`, taken from commit `091cb5101825` with 26 file(s) changed on top of it, which are the files this page was published with.
+
+<!-- evidence:table:end -->
+
+The benchmark is deterministic: `python3 benchmark.py` with the default seed 7 always builds the same pair of files, so the row and difference counts can be reproduced exactly. The seconds depend on the machine and will move between runs.
 
 ## Judging criteria
 
@@ -52,25 +71,6 @@ It runs the suite, reconciles the example ledgers, throws a hostile input at the
 | Discipline Mastery (30) | Every edge case named in this README has a named test, three hostile input attacks are covered, 60 generated ledger pairs are checked against their known differences, and the cases that are not handled are listed | `tests/test_csv_reader.py`, `tests/test_numbers.py`, `tests/test_dates.py`, `tests/test_hostile.py`, `tests/test_properties.py` | `python3 -m unittest discover -s tests -t .` |
 | Code Quality (20) | Standard library only, one module per concern, no shared state between runs, deterministic output, documented exit codes | `ledgerdiff/`, `verify.py` | `python3 verify.py` |
 | Innovation (20) | The report states why a row does not reconcile: which field moved, by how much, whether a timezone shift or a duplicate pairing explains it, and whether an extra row looks like a second posting under another key | `ledgerdiff/matching.py`, `examples/ledger_a.csv`, `examples/ledger_b.csv` | `python3 -m ledgerdiff examples/ledger_a.csv examples/ledger_b.csv` |
-
-## Verification and benchmark results
-
-The table below is generated from `evidence.json`, which one run wrote, so it cannot drift from the run. The run was made from a fresh clone in a new virtual environment with no packages installed, and the date, window and Python version it used are in the table and in `RESULTS.md`.
-
-<!-- evidence:table:start -->
-
-| Item | Command | What the last run measured |
-| ---- | ------- | -------------------------- |
-| Test suite | `python3 -m unittest discover -s tests -t .` | 239 discovered, 239 ran, 239 passed, 0 failed, 0 skipped, 13.049 s |
-| Self verification | `python3 verify.py` | 7/7 checks passed, 0 failed, 239 tests ran |
-| Benchmark | `python3 benchmark.py` | 20000 rows against 19626 rows, 1197 differences, 2.383 s, peak memory 110.9 MiB |
-| Fuzz run | `python3 fuzz.py --cases 300` | 300 cases from 7 corpus files, 0 crashes, 0 timeouts, 15.639 s |
-
-Measured on 2026-12-20, 08:25 to 08:26 UTC, Python 3.10.12.
-
-<!-- evidence:table:end -->
-
-The benchmark is deterministic: `python3 benchmark.py` with the default seed 7 always builds the same pair of files, so the row and difference counts can be reproduced exactly. The seconds depend on the machine and will move between runs.
 
 ## Known limits
 
@@ -168,7 +168,11 @@ python3 -m ledgerdiff left.csv right.csv --tolerance 0.05 --compare note --write
 python3 -m ledgerdiff left.csv right.csv --config-file ledgerdiff.json
 ```
 
-`--write-config` writes the settings the run used; `--config-file` reads them back. A flag given on the command line beats the file, so a one-off change does not need a new file. The file is JSON with these keys, all optional: `key`, `amount`, `date`, `compare`, `compare_all`, `tolerance`, `rel_tolerance`, `rel_cap`, `tolerance_exclusive`, `date_granularity`, `date_order`, `decimal_separator`, `thousands_separator`, `delimiter`, `account_column`, `max_findings`, `max_bytes`, `max_rows`. A list is written for `key` and `compare`, either a list or a comma separated string is accepted. An unknown key is refused by name with exit 2 rather than ignored, and so is a file that is not valid JSON, because a typo that silently does nothing is worse than an error.
+`--write-config` writes every option that can change what the tool reads or what it decides; `--config-file` reads them back. A flag given on the command line beats the file, so a one-off change does not need a new file.
+
+The file is JSON with a `schema_version` and these keys, all optional when you write one by hand: `key`, `amount`, `date`, `account_column`, `compare`, `compare_all`, `tolerance`, `rel_tolerance`, `rel_cap`, `tolerance_exclusive`, `date_granularity`, `date_order`, `decimal_separator`, `thousands_separator`, `decimal_separator_a`, `decimal_separator_b`, `thousands_separator_a`, `thousands_separator_b`, `delimiter`, `encoding`, `balance_check`, `double_post_hint`, `max_findings`, `max_bytes`, `max_rows`. A list is written for `key` and `compare`; either a list or a comma separated string is accepted. An unknown key is refused by name with exit 2 rather than ignored, and so is a file that is not valid JSON, because a typo that silently does nothing is worse than an error. A `schema_version` this build does not read is refused by name too, rather than guessed at.
+
+Two guarantees come with it. The export carries the per-side number conventions, the encoding, the balance check and the double post hint, not only the tolerance, so a replay reads the files the same way instead of producing a false difference or hiding a real one. And before writing, the tool reads its own snapshot back through the parser and compares the effective configuration; if any setting would come back different, it refuses to write the file and names the setting. `tests/test_features.py::SettingsReplay` checks eleven option combinations for an identical replay, and checks that a snapshot the parser could not reproduce is refused.
 
 ## Exit codes
 
@@ -213,6 +217,15 @@ Amount repairs: `negative_parentheses`, `currency_marker`, `ambiguous_separator`
 
 Date repairs: `two_digit_year`, `ambiguous_date_order`, `naive_timestamp`, `invalid_calendar_date`, `invalid_offset` (a UTC offset outside -23:59 to +23:59, which no real timestamp carries), `unparseable_date`, `empty_date`.
 
+## Decisions, and the id that ties a finding to one
+
+Every key group is one decision, and the report gives it an id such as `d36e78f8d`. The id is derived from the account and the key, so the same group carries the same id in every run over the same data, whatever order the rows arrive in.
+
+- The text report prints each decision's pairs, its identical count and its leftover rows under `Decisions`, and every finding line carries `decision=<id>`.
+- The JSON report gives each decision `decision_id`, each pair an `identical` flag, and each finding `decision_id` or, for a finding that covers several groups, `decision_ids`.
+- An aggregate finding names what it covers: `balance_mismatch` and `balance_ok` carry the ids of every decision for that account, and a duplicate finding carries the id of the group it belongs to. A finding about a column names the column and the side, because a column is not a key group.
+- `--explain-key` accepts a key, an account or a decision id, and explains an account's total difference as well as its groups. An empty key is a real query: it explains the rows whose key cell is blank, which are unreadable rows rather than a pairing.
+
 ## Edge cases, by name
 
 Every row in this table is a named test, and the test name is the name of the case. One case can be run on its own:
@@ -256,16 +269,15 @@ python3 -m unittest tests.test_csv_reader.CsvReaderTest.test_mixed_delimiter_row
 
 ## Continuous integration
 
-`.github/workflows/verify.yml` runs on every push and pull request, on Python 3.10, 3.11 and 3.12, the versions this repository promises (`requires-python = ">=3.10"` in `pyproject.toml`, tested on each). The steps are ordered: the exact arithmetic oracle first, then the full suite, then `verify.py`, then the fuzz run. The oracle goes first on purpose, because if arithmetic ever stops being exact it should fail before anything else reports success.
+`.github/workflows/verify.yml` runs on every push and pull request, on Python 3.10, 3.11 and 3.12. Those three are the versions this repository proves. `requires-python = ">=3.10"` in `pyproject.toml` is the wider claim that the tool is meant to run on anything newer; nothing above 3.12 is tested here, so nothing above 3.12 is claimed as proven. The steps are ordered: the exact arithmetic oracle first, then the full suite, then `verify.py`, then the fuzz run. The oracle goes first on purpose, because if arithmetic ever stops being exact it should fail before anything else reports success.
 
-## Four ways to try to break it
+## Five ways to try to break it
 
 There is a test class per attack. The tool is expected to explain the case or refuse the input; it is never expected to crash.
 
 1. **Malformed CSV that crashes a parser.** `tests/test_hostile.py::MalformedCsvTest` runs unbalanced quotes, a quote at end of file, files made only of quotes, NUL bytes, binary garbage, invalid UTF-8, a 100000 character field, a header made only of delimiters, a row with 5000 columns, embedded newlines, empty files and header only files. Each must end with exit 0, 1 or 3 and a message, never a traceback.
 2. **Duplicates paired with the wrong partner.** `tests/test_hostile.py::MispairingAttackTest` swaps two rows that share a key between the files. A positional pairing would report two amount differences; LedgerDiff pairs on amount first, so it reports two date differences and no amount difference, and a three row duplicate group still pairs exactly.
 3. **A file that never finishes.** `fuzz.py` runs every mutated case as its own process with a five second budget, so a case that hangs is a counted failure instead of a stuck run. A timeout is reported on its own line, next to the crash count.
-
 4. **A tolerance that hides a real difference.** `tests/test_hostile.py::ToleranceAttackTest` checks that a percentage tolerance is capped (`0.01%` of a billion cannot forgive 400), that nothing is rounded before comparing (`0.004` against `0.006` is a difference), and that a large amount is not excused by a small tolerance.
 5. **A generator that knows the answer.** `tests/test_properties.py` builds 60 pairs of ledgers from the same base rows, applies known mutations to a random subset (amount, date, note, a dropped row, an added row), and asserts the exact set of differences and the exit status for each case. A failure prints the seed, so the case can be replayed alone. This is the test that would catch a plausible but wrong reconciliation, which a fixed example cannot.
 
@@ -297,23 +309,39 @@ Files
     repairs: none
 
 Differences: 4
-   1. amount_outside_tolerance   key=TX-1002  (a line 3 b line 3)
+   1. amount_outside_tolerance   key=TX-1002  decision=d36e78f8d  (a line 3 b line 3)
       amounts differ by 0.05, outside the 0 tolerance
       amount_a=340.50 amount_b=340.55 delta=0.05 tolerance=0
-   2. only_in_a                  key=TX-1003  (a line 4)
+   2. only_in_a                  key=TX-1003  decision=dce85c54b  (a line 4)
       present only in examples/ledger_a.csv
       account= amount=90.00 date=2026-01-04
-   3. duplicate_count_mismatch   key=TX-1006
+   3. duplicate_count_mismatch   key=TX-1006  decision=dbf984aac
       identical rows appear 2 time(s) in examples/ledger_a.csv but 1 time(s) in examples/ledger_b.csv
       count_a=2 count_b=1
-   4. only_in_b                  key=TX-1004  (b line 4)
+   4. only_in_b                  key=TX-1004  decision=d1df62a48  (b line 4)
       present only in examples/ledger_b.csv
       account= amount=90.00 date=2026-01-04
 
 Notes: 1
-   1. day_precision              key=TX-1007  (a line 8 b line 7)
+   1. day_precision              key=TX-1007  decision=de1242ffe  (a line 8 b line 7)
       one side is a date and the other a timestamp; compared on the UTC day
       date_a=2026-01-07 date_b=2026-01-07T09:00:00+07:00
+
+Decisions: 7
+  ddd797089  key=TX-1001  paired=1 identical=1 only_in_a=0 only_in_b=0
+    a line 2    <-> b line 2     identical
+  d36e78f8d  key=TX-1002  paired=1 identical=0 only_in_a=0 only_in_b=0
+    a line 3    <-> b line 3   
+  dce85c54b  key=TX-1003  paired=0 identical=0 only_in_a=1 only_in_b=0
+    a line 4    only in a
+  dc4d9c207  key=TX-1005  paired=1 identical=1 only_in_a=0 only_in_b=0
+    a line 5    <-> b line 5     identical
+  dbf984aac  key=TX-1006  paired=1 identical=1 only_in_a=0 only_in_b=0
+    a line 6    <-> b line 6     identical
+  de1242ffe  key=TX-1007  paired=1 identical=1 only_in_a=0 only_in_b=0
+    a line 8    <-> b line 7     identical
+  d1df62a48  key=TX-1004  paired=0 identical=0 only_in_a=0 only_in_b=1
+    b line 4    only in b
 
 Summary: 5 row(s) matched, 4 difference(s), 1 note(s), exit code 1
 ```
