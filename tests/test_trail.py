@@ -154,6 +154,67 @@ class TheTrail(TempDirTestCase):
                 ]
                 self.assertTrue(line.startswith(finding["key"] + ","), line)
 
+    def test_every_reference_holds_across_paths_and_order(self) -> None:
+        """Two accounts, three views, and a shuffle: one set of ids, or a failure."""
+
+        left, right = self._pair(LEFT_ROWS, RIGHT_ROWS)
+        left2, right2 = self._pair(
+            list(reversed(LEFT_ROWS)), list(reversed(RIGHT_ROWS)), suffix="_rev"
+        )
+        first = self._json(left, right)
+        second = self._json(left2, right2)
+
+        def by_group(payload):
+            return {
+                (decision["account"], decision["key"]): decision["decision_id"]
+                for decision in payload["decisions"]
+            }
+
+        groups = by_group(first)
+        self.assertEqual(groups, by_group(second), "a shuffle moved an id")
+        self.assertEqual(len(set(groups.values())), len(groups), "two groups share an id")
+        self.assertEqual(len({account for account, _ in groups}), 2)
+
+        # Every reference in every finding of either run resolves inside that run,
+        # and names a group of the account the finding itself reports.
+        for payload in (first, second):
+            for finding in payload["differences"] + payload["notes"]:
+                account = finding["detail"].get("account")
+                references = finding["decision_ids"] or (
+                    [finding["decision_id"]] if finding["decision_id"] else []
+                )
+                self.assertTrue(references, finding["code"])
+                for identifier in references:
+                    holder = [
+                        group
+                        for group, value in groups.items()
+                        if value == identifier
+                    ]
+                    self.assertEqual(len(holder), 1, identifier)
+                    if account:
+                        self.assertEqual(holder[0][0], account, finding["code"])
+                    elif finding["key"] in {key for _, key in groups}:
+                        self.assertEqual(holder[0][1], finding["key"], finding["code"])
+
+        # The text view carries the same ids, and an account total names exactly
+        # the decisions of its own account.
+        text = _run(["--account-column", "account", left2, right2]).stdout
+        for group, identifier in groups.items():
+            self.assertIn(identifier, text, group)
+        for account in {group[0] for group in groups}:
+            own = {
+                value for group, value in groups.items() if group[0] == account
+            }
+            totals = [
+                finding
+                for finding in first["differences"]
+                if finding["code"] == "balance_mismatch"
+                and finding["detail"]["account"] == account
+            ]
+            self.assertEqual(len(totals), 1, account)
+            self.assertEqual(set(totals[0]["decision_ids"]), own)
+            self.assertIn(",".join(totals[0]["decision_ids"]), text)
+
     def test_an_aggregate_names_every_decision_of_its_account(self) -> None:
         left, right = self._pair(LEFT_ROWS, RIGHT_ROWS)
         payload = self._json(left, right)

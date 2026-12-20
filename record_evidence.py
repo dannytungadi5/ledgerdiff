@@ -163,12 +163,15 @@ def _measure_benchmark() -> dict:
 
 def _measure_verify() -> dict:
     output = _run([sys.executable, "verify.py"]).strip("\n")
-    checks = _first(r"Result: (\d+)/", output, int)
+    checks = _first(r"Result: \d+/(\d+) checks", output, int)
+    passed = _first(r"Result: (\d+)/", output, int)
     failed = _first(r"checks passed, (\d+) failed", output, int)
+    skipped = _first(r"failed, (\d+) skipped", output, int, default=0)
     return {
         "checks": checks,
-        "passed": checks - failed,
+        "passed": passed,
         "failed": failed,
+        "skipped": skipped,
         "output": output,
     }
 

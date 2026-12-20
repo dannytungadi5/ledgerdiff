@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import unicodedata
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Sequence
 
@@ -155,10 +154,22 @@ def _where(finding: Finding) -> str:
 
 
 def _detail_text(finding: Finding) -> str:
+    """The facts behind one finding, without an empty account field.
+
+    An account level finding carries the account it is about; a finding that has
+    no account used to print `account=` with nothing after it, which reads like
+    a missing value rather than a finding that does not concern an account.
+    """
+
     if not finding.detail:
         return ""
+    detail = dict(finding.detail)
+    label = detail.pop("account_label", None)
+    account = detail.pop("account", None)
+    pieces = []
+    if account:
+        pieces.append("account=%s" % _safe(str(label or account)))
     preferred = [
-        "account",
         "sum_a",
         "sum_b",
         "rows_a",
@@ -179,11 +190,10 @@ def _detail_text(finding: Finding) -> str:
         "value_b",
         "lines",
     ]
-    pieces = []
     for key in preferred:
-        if key in finding.detail:
-            pieces.append("%s=%s" % (key, _safe(str(finding.detail[key]))))
-    for key, value in finding.detail.items():
+        if key in detail:
+            pieces.append("%s=%s" % (key, _safe(str(detail[key]))))
+    for key, value in detail.items():
         if key in preferred or key in ("line", "line_a", "line_b", "side"):
             continue
         pieces.append("%s=%s" % (key, _safe(str(value))))

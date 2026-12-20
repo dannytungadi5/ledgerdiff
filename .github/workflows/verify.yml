@@ -42,3 +42,18 @@ jobs:
 
       - name: Fuzz
         run: python fuzz.py --cases 300
+
+  heavy:
+    # The peak memory measurements need rusage and figures fitted on Linux, so
+    # they run here rather than in the suite a judge runs anywhere.
+    name: Memory measurements (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Peak measurements and calibrated margins
+        run: python -m unittest discover -s tests_heavy -t . -v

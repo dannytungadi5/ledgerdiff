@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import unittest
+from unittest import mock
 
 from ledgerdiff.csvio import read_table
 from ledgerdiff.model import InputError
 
+from ledgerdiff import csvio  # noqa: E402
 from tests.support import TempDirTestCase, write_bytes, write_file
 
 
@@ -168,3 +170,30 @@ class CsvReaderTest(TempDirTestCase):
 
 if __name__ == "__main__":  # pragma: no cover
     unittest.main()
+
+class TerminatorsAcrossChunks(TempDirTestCase):
+    """A CRLF split between two reads is one terminator, not two.
+
+    The scanner used to decide what a carriage return meant from the text it
+    had at that moment, so a CR at the end of one chunk was counted as a bare
+    CR and the LF at the start of the next began a new line. Line numbers moved
+    by one and a quoted field that held a CRLF gained a second line break. The
+    reads here are eight bytes long, which puts a boundary inside the first
+    terminator and inside the one in the quoted value.
+    """
+
+    def test_a_crlf_split_across_reads_counts_once(self) -> None:
+        text = 'id,note\r\nA1,"one\r\ntwo"\r\nA2,plain\r\n'
+        path = write_file(self.path("split.csv"), text)
+        with mock.patch.object(csvio, "PROBE_BYTES", 8), mock.patch.object(
+            csvio, "CHUNK_BYTES", 8
+        ):
+            table = csvio.read_table(path)
+        self.assertEqual(table.header, ["id", "note"])
+        self.assertEqual([row.line for row in table.rows], [2, 4])
+        self.assertEqual(table.rows[0].values, ["A1", "one\ntwo"])
+        self.assertEqual(table.rows[1].values, ["A2", "plain"])
+        codes = {repair.code: repair for repair in table.file_repairs}
+        self.assertIn("crlf", codes)
+        self.assertNotIn("cr", codes, "a split CRLF must not be read as a bare CR")
+        self.assertIn("4 line ending(s) used CRLF", codes["crlf"].message)

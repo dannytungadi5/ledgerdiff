@@ -124,6 +124,7 @@ class _Scanner:
         self.in_quotes = False
         self.field_started = False
         self.quote_closed = False
+        self.finished = False
         self.rows: List[Tuple[int, List[str]]] = []
         # When a sink is set, data rows go to it instead of being kept, so a
         # file can be walked without holding it. The header is still kept here.
@@ -159,9 +160,19 @@ class _Scanner:
 
     def _scan(self) -> None:
         while self.index < self.length:
-            self._step()
+            if not self._step():
+                # A carriage return at the very end of the text may be the
+                # first half of a CRLF whose second half is in the next chunk.
+                # Nothing is decided about it until that chunk arrives, so a
+                # terminator split across two reads counts once and keeps the
+                # line numbers and the quoted values right.
+                return
 
     def _finish(self) -> "_Scanner":
+        # Nothing more is coming, so a carriage return left at the end is a bare
+        # one rather than half of a pair.
+        self.finished = True
+        self._scan()
         if self.in_quotes:
             self.repairs.append(
                 Repair(
@@ -209,46 +220,61 @@ class _Scanner:
                 )
         self.fields = []
 
-    def _step(self) -> None:
+    def _terminator(self) -> bool:
+        """Consume the line terminator at the cursor.
+
+        Returns False when the cursor holds a carriage return with nothing after
+        it yet and the file is not finished: the decision waits for the next
+        chunk instead of guessing that it is a bare CR.
+        """
+
+        char = self.text[self.index]
+        if char == "\r":
+            if self.index + 1 >= self.length and not self.finished:
+                return False
+            if self.index + 1 < self.length and self.text[self.index + 1] == "\n":
+                self.crlf += 1
+                self.index += 2
+                return True
+            self.cr_only += 1
+            self.index += 1
+            return True
+        self.index += 1
+        return True
+
+    def _step(self) -> bool:
         char = self.text[self.index]
         if self.in_quotes:
             if char == '"':
                 if self.index + 1 < self.length and self.text[self.index + 1] == '"':
                     self.buffer.append('"')
                     self.index += 2
-                    return
+                    return True
                 self.in_quotes = False
                 self.quote_closed = True
                 self.index += 1
-                return
+                return True
             if char in "\r\n":
-                if char == "\r":
-                    if self.index + 1 < self.length and self.text[self.index + 1] == "\n":
-                        self.crlf += 1
-                        self.index += 2
-                    else:
-                        self.cr_only += 1
-                        self.index += 1
-                else:
-                    self.index += 1
+                if not self._terminator():
+                    return False
                 self.buffer.append("\n")
                 self.line_number += 1
                 self.embedded_newlines += 1
-                return
+                return True
             if char == "\x00":
                 self.nul += 1
                 self.index += 1
-                return
+                return True
             self.buffer.append(char)
             self.index += 1
-            return
+            return True
 
         if char == '"':
             if not self.field_started and not self.buffer:
                 self.in_quotes = True
                 self.field_started = True
                 self.index += 1
-                return
+                return True
             if self.quote_closed:
                 self.repairs.append(
                     Repair(
@@ -260,7 +286,7 @@ class _Scanner:
                 self.buffer.append(char)
                 self.quote_closed = False
                 self.index += 1
-                return
+                return True
             self.repairs.append(
                 Repair(
                     "stray_quote",
@@ -271,32 +297,25 @@ class _Scanner:
             self.buffer.append(char)
             self.field_started = True
             self.index += 1
-            return
+            return True
 
         if char == self.delimiter:
             self._end_field()
             self.index += 1
-            return
+            return True
 
         if char in "\r\n":
-            if char == "\r":
-                if self.index + 1 < self.length and self.text[self.index + 1] == "\n":
-                    self.crlf += 1
-                    self.index += 2
-                else:
-                    self.cr_only += 1
-                    self.index += 1
-            else:
-                self.index += 1
+            if not self._terminator():
+                return False
             self._end_row()
             self.line_number += 1
             self.row_start = self.line_number
-            return
+            return True
 
         if char == "\x00":
             self.nul += 1
             self.index += 1
-            return
+            return True
 
         if self.quote_closed:
             self.repairs.append(
@@ -311,6 +330,7 @@ class _Scanner:
         self.buffer.append(char)
         self.field_started = True
         self.index += 1
+        return True
 
 
 def _normalise_header(cells: Sequence[str]) -> Tuple[List[str], List[Repair]]:

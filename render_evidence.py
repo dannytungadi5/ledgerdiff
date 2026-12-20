@@ -78,7 +78,7 @@ def _readme_table(evidence: dict) -> str:
                 evidence["verify"]["failed"],
                 tests["run"],
             ),
-            "| Benchmark | `python3 benchmark.py` | %d rows against %d rows, %d differences, %.3f s, peak memory %.1f MiB |"
+            "| Benchmark | `python3 benchmark.py` | %d rows in a, %d rows in b, %d differences, %.3f s, peak memory %.1f MiB |"
             % (
                 bench["rows_a"],
                 bench["rows_b"],

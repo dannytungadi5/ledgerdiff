@@ -25,14 +25,21 @@ unless stated, with the peak measured in a child process of its own:
 Fitting those gives 2,575 bytes per row plus 3.48 times the bytes on the
 whole-file path, and 1,780 bytes per row plus 3.37 times the bytes on the
 partitioned path. The constants below carry a margin of 1.2 on both terms, so
-the estimate sits about a fifth above the peak of every shape measured, and no
-measured shape has an estimate below its own peak. Two shapes of the same size do
-not cost the same, which is why the row term is a fit and not a bound: 200,000
-rows of 16 bytes with dates written as ``20260101`` peak at 527.0 MiB, and 200,000
-rows of 16 bytes with dates written as ``1/1/26`` peak at 634.8 to 635.1 MiB
-against an estimate of 634.1 MiB, 0.1 per cent below. The guard's risk on such a
-pair is a run that stops with exit 3, not one that reports a wrong answer. ``--ignore-memory-guard`` is how a user takes that decision
-back.
+on every shape measured that carries no per-row repair the estimate sits
+between 1.15 and 1.23 times the peak of that shape, and none of those shapes
+has an estimate below its own peak. Two shapes of the same size do not cost the
+same, which is why the row term is a fit and not a bound, and one measured
+shape does sit below its estimate: 200,000 rows of 16 bytes with dates written
+as ``20260101`` peak at 527.0 MiB, while 200,000 rows of 16 bytes with dates
+written as ``1/1/26`` - a two digit year on every row, so a per-row repair -
+peak at 634.8 to 635.1 MiB against an estimate of 634.1 MiB, 0.1 per cent
+below. The guard's risk on such a pair is a run that stops with exit 3, not one
+that reports a wrong answer. ``--ignore-memory-guard`` is how a user takes that
+decision back. That 0.1 per cent is one machine's measurement, not a property of
+the shape: the same rows peaked at 548.3 MiB in a CI job on Python 3.12 at 15:58
+UTC on 2026-12-20, where the estimate of 634.1 MiB sat above the peak. Which
+side of the peak a repaired pair falls on depends on the interpreter and the
+platform, which is the point of calling the row term a fit.
 
 ``LEDGERDIFF_AVAILABLE_BYTES`` states the memory this machine has when the
 platform cannot be asked, and lets the check itself be tested.

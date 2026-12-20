@@ -7,6 +7,7 @@ page, and a reason code that stops producing output fails here too.
 
 from __future__ import annotations
 
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -15,6 +16,20 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 import make_how  # noqa: E402
+
+
+def _readme_codes(kind):
+    """The finding codes the README lists, as one set per paragraph."""
+
+    text = (ROOT / "README.md").read_text(encoding="utf-8")
+    start = text.index("## Reasons in the report")
+    end = text.index("Reader repairs", start)
+    section = text[start:end]
+    for paragraph in section.split("\n\n"):
+        stripped = paragraph.strip()
+        if stripped.startswith(kind):
+            return set(re.findall(r"`([a-z_]+)`", stripped))
+    raise AssertionError("the README no longer has a %r paragraph" % kind)
 
 
 class HowMatchesTheTool(unittest.TestCase):
@@ -26,6 +41,19 @@ class HowMatchesTheTool(unittest.TestCase):
             on_disk,
             "HOW.md no longer matches the tool; run `python3 make_how.py`",
         )
+
+    def test_the_page_covers_the_codes_the_readme_lists(self):
+        codes = {case["code"] for case in make_how.CASES}
+        differences = _readme_codes("Differences:")
+        notes = _readme_codes("Notes,")
+        self.assertEqual(len(differences), 15, sorted(differences))
+        self.assertEqual(len(notes), 12, sorted(notes))
+        self.assertEqual(differences | notes, codes)
+        page = (ROOT / "HOW.md").read_text(encoding="utf-8")
+        headings = re.findall(r"^## `([a-z_]+)`$", page, re.MULTILINE)
+        self.assertEqual(len(headings), 27)
+        self.assertEqual(set(headings), codes)
+        self.assertIn("This page has 27 examples", page)
 
     def test_every_reason_code_has_a_case(self):
         codes = {case["code"] for case in make_how.CASES}

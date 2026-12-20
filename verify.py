@@ -64,7 +64,7 @@ def _check_example() -> tuple:
         payload["summary"]["exit_code"],
         ", ".join(sorted(found)),
     )
-    return ok, reason
+    return ("pass" if ok else "fail"), reason
 
 
 def _check_hostile_input() -> tuple:
@@ -87,7 +87,7 @@ def _check_hostile_input() -> tuple:
             completed.returncode,
             "Traceback" not in completed.stderr,
         )
-        return ok, reason
+        return ("pass" if ok else "fail"), reason
 
 
 def _check_readme_output() -> tuple:
@@ -96,13 +96,13 @@ def _check_readme_output() -> tuple:
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     heading = readme.find("## Real output")
     if heading < 0:
-        return False, "README has no 'Real output' section"
+        return "fail", "README has no 'Real output' section"
     fence = readme.find("```", heading)
     if fence < 0:
-        return False, "README 'Real output' section has no code block"
+        return "fail", "README 'Real output' section has no code block"
     end = readme.find("```", fence + 3)
     if end < 0:
-        return False, "README 'Real output' block is not closed"
+        return "fail", "README 'Real output' block is not closed"
     stated = readme[fence + 3 : end].strip("\n")
     completed = subprocess.run(
         [sys.executable, "-m", "ledgerdiff", "examples/ledger_a.csv", "examples/ledger_b.csv"],
@@ -112,13 +112,13 @@ def _check_readme_output() -> tuple:
     )
     actual = completed.stdout.strip("\n")
     if stated == actual:
-        return True, "the README example block matches this run line for line"
+        return "pass", "the README example block matches this run line for line"
     stated_lines = stated.splitlines()
     actual_lines = actual.splitlines()
     for index in range(min(len(stated_lines), len(actual_lines))):
         if stated_lines[index] != actual_lines[index]:
             return (
-                False,
+                "fail",
                 "line %d of the README example differs: README %r, run %r"
                 % (index + 1, stated_lines[index], actual_lines[index]),
             )
@@ -136,9 +136,9 @@ def _check_evidence_matches_tree(ran: int, passed: int, failed: int, skipped: in
     try:
         evidence = json.loads(path.read_text(encoding="utf-8"))
     except OSError:
-        return False, "evidence.json is missing"
+        return "fail", "evidence.json is missing"
     except ValueError as error:
-        return False, "evidence.json is not valid JSON (%s)" % error
+        return "fail", "evidence.json is not valid JSON (%s)" % error
     tests = evidence.get("tests", {})
     run = evidence.get("run", {})
     problems = []
@@ -155,19 +155,20 @@ def _check_evidence_matches_tree(ran: int, passed: int, failed: int, skipped: in
         if field not in run:
             problems.append("the record does not state %s" % field)
     if problems:
-        return False, "; ".join(problems)
+        return "fail", "; ".join(problems)
     recorded_commit = run["commit"]
     if shutil.which("git") is None:
         return (
-            True,
+            "skip",
             "git is not installed here, so the recorded commit %s and the fingerprint "
-            "cannot be checked against a history; the counts above were checked" % recorded_commit[:12],
+            "were not checked against a history; the counts above were checked"
+            % recorded_commit[:12],
         )
     head = subprocess.run(
         ["git", "rev-parse", "HEAD"], cwd=str(ROOT), capture_output=True, text=True
     )
     if head.returncode != 0:
-        return False, "this checkout has no git history, so the recorded commit cannot be checked"
+        return "fail", "this checkout has no git history, so the recorded commit cannot be checked"
     shallow = subprocess.run(
         ["git", "rev-parse", "--is-shallow-repository"],
         cwd=str(ROOT),
@@ -176,7 +177,7 @@ def _check_evidence_matches_tree(ran: int, passed: int, failed: int, skipped: in
     )
     if shallow.stdout.strip() == "true":
         return (
-            False,
+            "fail",
             "this checkout is shallow, so the recorded commit %s cannot be proved to be in its history; "
             "fetch the full history (fetch-depth: 0) to run this check" % recorded_commit[:12],
         )
@@ -188,22 +189,22 @@ def _check_evidence_matches_tree(ran: int, passed: int, failed: int, skipped: in
     )
     if ancestry.returncode != 0:
         return (
-            False,
+            "fail",
             "the record names commit %s, which this checkout does not contain; it describes a tree that was never published"
             % recorded_commit[:12],
         )
     try:
         from record_evidence import tree_fingerprint
     except Exception as error:  # pragma: no cover - only if the file is missing
-        return False, "the fingerprint cannot be recomputed (%s)" % error
+        return "fail", "the fingerprint cannot be recomputed (%s)" % error
     current = tree_fingerprint()
     if current != run["tree_fingerprint"]:
         return (
-            False,
+            "fail",
             "the tree has changed since the numbers were recorded: recorded %s, this tree %s"
             % (run["tree_fingerprint"][:12], current[:12]),
         )
-    return True, "commit %s is in this history and the tree fingerprint still matches (%s)" % (
+    return "pass", "commit %s is in this history and the tree fingerprint still matches (%s)" % (
         recorded_commit[:12],
         current[:12],
     )
@@ -221,8 +222,23 @@ def _check_evidence() -> tuple:
     output = (completed.stdout + completed.stderr).strip()
     ok = completed.returncode == 0
     if ok:
-        return True, output or "the documents match evidence.json"
-    return False, output or "render_evidence.py --check exited %d" % completed.returncode
+        return "pass", output or "the documents match evidence.json"
+    return "fail", output or "render_evidence.py --check exited %d" % completed.returncode
+
+
+def _state(value) -> str:
+    """A check's outcome as one of pass, fail or skip.
+
+    A check that returns a bare True or False is still counted correctly, so a
+    new check cannot quietly turn every row into a failure by returning a bool
+    where the summary expects a word.
+    """
+
+    if value is True:
+        return "pass"
+    if value is False:
+        return "fail"
+    return value if value in ("pass", "fail", "skip") else "fail"
 
 
 def main() -> int:
@@ -233,7 +249,7 @@ def main() -> int:
     reason = "%d tests ran, %d passed, %d failed, %d skipped" % (ran, passed, failed, skipped)
     if skipped:
         reason += " (" + "; ".join(name for name, why in result.skipped) + ")"
-    checks.append(("test suite", failed == 0, reason))
+    checks.append(("test suite", "pass" if failed == 0 else "fail", reason))
 
     ok, reason = _check_example()
     checks.append(("example reconciliation", ok, reason))
@@ -244,8 +260,8 @@ def main() -> int:
     ok, reason = _check_readme_output()
     checks.append(("README example output", ok, reason))
 
-    ok, reason = _check_evidence_matches_tree(ran, passed, failed, skipped)
-    checks.append(("evidence vs this tree", ok, reason))
+    state, reason = _check_evidence_matches_tree(ran, passed, failed, skipped)
+    checks.append(("evidence vs this tree", state, reason))
 
     ok, reason = _check_evidence()
     checks.append(("docs vs evidence", ok, reason))
@@ -253,14 +269,22 @@ def main() -> int:
     print("LedgerDiff self verification %s" % started.isoformat())
     print("")
     failures = 0
-    for name, ok, reason in checks:
-        print("[%s] %-24s %s" % ("pass" if ok else "FAIL", name, reason))
-        if not ok:
+    skipped_checks = 0
+    for name, state, reason in checks:
+        state = _state(state)
+        if state == "pass":
+            label = "pass"
+        elif state == "skip":
+            label = "skip"
+            skipped_checks += 1
+        else:
+            label = "FAIL"
             failures += 1
+        print("[%s] %-24s %s" % (label, name, reason))
     print("")
     print(
-        "Result: %d/%d checks passed, %d failed, %d tests ran"
-        % (len(checks) - failures, len(checks), failures, ran)
+        "Result: %d/%d checks passed, %d failed, %d skipped, %d tests ran"
+        % (len(checks) - failures - skipped_checks, len(checks), failures, skipped_checks, ran)
     )
     return 0 if failures == 0 else 1
 
