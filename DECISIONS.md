@@ -118,7 +118,7 @@ With `--compare-all`, a column that exists on only one side used to be skipped w
 
 A row whose amount or date cannot be read at all is exit 3, and that code wins over 1, because a reconciliation with an unconvertible row cannot be trusted until the row is fixed. The finding is still printed with its line number, so the row is named either way.
 
-- Code: `ledgerdiff/findings.py` (`has_unreadable_values`), `ledgerdiff/cli.py`
+- Code: `ledgerdiff/status.py` (`has_unreadable_values`), `ledgerdiff/cli.py`
 - Tests: `tests/test_hostile.py::MalformedCsvTest`
 
 ## 18. `--explain-key` reports a pairing, not a reconciliation
@@ -169,3 +169,24 @@ Row and field limits are enforced by the scanner as it reads, not after a full p
 
 - Code: `ledgerdiff/csvio.py` (`_Scanner`), `ledgerdiff/records.py` (`prepare_directory`)
 - Tests: `tests/test_schema.py::DirectoryLimits`
+
+## 25. An impossible UTC offset is an unreadable date, not a crash
+
+`2026-01-01T00:00:00+9999` used to reach Python's timezone constructor, which raised outside every handler: a traceback instead of a report. The offset is now range checked before the zone is built, and an impossible one becomes `invalid_offset` and then `unparseable_date`, which is exit 3 with the row named.
+
+- Code: `ledgerdiff/dates.py` (`_offset`, `parse_date`)
+- Tests: `tests/test_schema.py::DateOffsets`
+
+## 26. Exit 4 is about the output stream and nothing else
+
+The first version of the write handler caught every `OSError` in the run, so a directory that could not be listed was reported as a report that could not be written. Writing now raises its own `OutputError` and only that maps to 4; every other `OSError` is an input failure with exit 3, and a directory that cannot be listed says so.
+
+- Code: `ledgerdiff/status.py` (`OutputError`), `ledgerdiff/cli.py` (`_write`), `ledgerdiff/records.py`
+- Tests: `tests/test_schema.py::WriteFailure`, `tests/test_schema.py::InputFailures`
+
+## 27. The byte limit follows the read, and the README example is checked
+
+The size check came from `stat`, which says nothing about a file that grows between the check and the read. The file is now read through a stream with the limit applied to the bytes actually read. The example block in the README is compared with a live run by `verify.py`, so a format change cannot leave the documentation behind.
+
+- Code: `ledgerdiff/csvio.py` (`read_table`), `verify.py` (`_check_readme_output`)
+- Tests: `tests/test_schema.py::InputLimits`, `verify.py`

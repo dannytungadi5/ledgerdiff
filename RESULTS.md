@@ -28,18 +28,18 @@ Output, last lines:
 
 ```
 ----------------------------------------------------------------------
-Ran 191 tests in 17.537s
+Ran 197 tests in 13.150s
 
 OK
 ```
 
-- tests discovered: 191
-- tests run: 191
-- passed: 191
+- tests discovered: 197
+- tests run: 197
+- passed: 197
 - failed: 0
 - errors: 0
 - skipped: 0
-- duration: 17.537 s
+- duration: 13.150 s
 
 One test in the suite checks that the tool works from a clean checkout: it clones the repository into a temporary directory with `git clone`, creates a virtual environment there, and runs the discovery command above inside it, so the claim is checked the same way this page was produced. Inside that nested run an environment marker stops the test from cloning again; the counts above are the top level run.
 
@@ -56,12 +56,13 @@ Output:
 ```
 LedgerDiff self verification 2026-12-20T07:48:21+00:00
 
-[pass] test suite               191 tests ran, 191 passed, 0 failed, 0 skipped
+[pass] test suite               197 tests ran, 197 passed, 0 failed, 0 skipped
 [pass] example reconciliation   4 differences, exit code 1, reasons amount_outside_tolerance, duplicate_count_mismatch, only_in_a, only_in_b
 [pass] hostile input            exit code 3, no traceback: True
-[pass] README test count        README states 191, this run counted 191
+[pass] README example output    the README example block matches this run line for line
+[pass] README test count        README states 197, this run counted 197
 
-Result: 4/4 checks passed, 0 failed, 191 tests ran
+Result: 5/5 checks passed, 0 failed, 197 tests ran
 ```
 
 ## Example reconciliation
@@ -111,7 +112,7 @@ Output, last lines:
 crashes: 0
 timeouts: 0
 exit codes: 0 x6, 1 x45, 3 x249
-seconds: 14.613
+seconds: 16.557
 ```
 
 300 mutations of the seven corpus files, no crash, and every case ended in a documented exit code. The run is seeded, so seed 11 reproduces the same cases.
@@ -120,4 +121,4 @@ seconds: 14.613
 
 - They do not say the tool is fast on every input. 20000 rows of a regular shape is not the worst case.
 - They do not say the suite is complete. The README lists the cases that are not handled.
-- The 2.038 s figure is one run on one machine, not an average.
+- The 2.270 s figure is one run on one machine, not an average.

@@ -5,8 +5,9 @@ Run it from a clean checkout:
     python3 verify.py
 
 It runs the whole test suite, reconciles the example ledgers, throws a hostile
-input at the CLI, and checks that the numbers stated in README.md match what
-this run measured. Every check prints pass or fail with a one line reason.
+input at the CLI, compares the example block in README.md with what the command
+prints today, and checks that the numbers stated in README.md match what this
+run measured. Every check prints pass or fail with a one line reason.
 """
 
 from __future__ import annotations
@@ -87,6 +88,45 @@ def _check_hostile_input() -> tuple:
         return ok, reason
 
 
+def _check_readme_output() -> tuple:
+    """The example block in README.md must be what the command prints today."""
+
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    heading = readme.find("## Real output")
+    if heading < 0:
+        return False, "README has no 'Real output' section"
+    fence = readme.find("```", heading)
+    if fence < 0:
+        return False, "README 'Real output' section has no code block"
+    end = readme.find("```", fence + 3)
+    if end < 0:
+        return False, "README 'Real output' block is not closed"
+    stated = readme[fence + 3 : end].strip("\n")
+    completed = subprocess.run(
+        [sys.executable, "-m", "ledgerdiff", "examples/ledger_a.csv", "examples/ledger_b.csv"],
+        cwd=str(ROOT),
+        capture_output=True,
+        text=True,
+    )
+    actual = completed.stdout.strip("\n")
+    if stated == actual:
+        return True, "the README example block matches this run line for line"
+    stated_lines = stated.splitlines()
+    actual_lines = actual.splitlines()
+    for index in range(min(len(stated_lines), len(actual_lines))):
+        if stated_lines[index] != actual_lines[index]:
+            return (
+                False,
+                "line %d of the README example differs: README %r, run %r"
+                % (index + 1, stated_lines[index], actual_lines[index]),
+            )
+    return (
+        False,
+        "the README example has %d lines, the run printed %d"
+        % (len(stated_lines), len(actual_lines)),
+    )
+
+
 def _readme_numbers() -> tuple:
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     match_obj = re.search(r"(\d+)\s+tests", readme)
@@ -110,6 +150,9 @@ def main() -> int:
 
     ok, reason = _check_hostile_input()
     checks.append(("hostile input", ok, reason))
+
+    ok, reason = _check_readme_output()
+    checks.append(("README example output", ok, reason))
 
     stated = _readme_numbers()
     ok = stated == ran

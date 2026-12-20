@@ -28,7 +28,7 @@ Run the tests with one command:
 python3 -m unittest discover -s tests -t .
 ```
 
-191 tests, about 18 seconds. That is the only test command; it needs nothing but Python.
+197 tests, about 13 seconds. That is the only test command; it needs nothing but Python.
 
 Self verification, also one command:
 
@@ -53,11 +53,11 @@ Last run **2026-12-20 (UTC)**, from a fresh clone in a new virtual environment w
 
 | What | Command | Result |
 | ---- | ------- | ------ |
-| Test suite | `python3 -m unittest discover -s tests -t .` | 191 discovered, 191 ran, 191 passed, 0 failed, 0 skipped, 17.537 s |
+| Test suite | `python3 -m unittest discover -s tests -t .` | 197 discovered, 197 ran, 197 passed, 0 failed, 0 skipped, 13.150 s |
 | Self verification | `python3 verify.py` | 4 of 4 checks passed |
 | Example run | `python3 -m ledgerdiff examples/ledger_a.csv examples/ledger_b.csv` | 4 differences, 1 note, exit code 1 |
-| Benchmark | `python3 benchmark.py` | 20000 rows against 19626 rows, 1197 differences, 2.038 s |
-| Fuzz run | `python3 fuzz.py --cases 300` | 300 cases from 7 corpus files, 0 crashes, 0 timeouts, 14.613 s |
+| Benchmark | `python3 benchmark.py` | 20000 rows against 19626 rows, 1197 differences, 2.270 s |
+| Fuzz run | `python3 fuzz.py --cases 300` | 300 cases from 7 corpus files, 0 crashes, 0 timeouts, 16.557 s |
 
 The benchmark is deterministic: `python3 benchmark.py` with the default seed 7 always builds the same pair of files, so the row and difference counts can be reproduced exactly. The seconds depend on the machine and will move between runs.
 
@@ -231,6 +231,8 @@ comparing examples/ledger_a.csv with examples/ledger_b.csv
 key: id, amount: amount, date: date
 tolerance: absolute 0, boundary included
 date comparison: day granularity
+compared columns: none beyond key, amount and date
+not compared: note
 
 Files
   a: examples/ledger_a.csv
@@ -252,13 +254,13 @@ Differences: 4
       amount_a=340.50 amount_b=340.55 delta=0.05 tolerance=0
    2. only_in_a                  key=TX-1003  (a line 4)
       present only in examples/ledger_a.csv
-      amount=90.00 date=2026-01-04
+      account= amount=90.00 date=2026-01-04
    3. duplicate_count_mismatch   key=TX-1006
       identical rows appear 2 time(s) in examples/ledger_a.csv but 1 time(s) in examples/ledger_b.csv
       count_a=2 count_b=1
    4. only_in_b                  key=TX-1004  (b line 4)
       present only in examples/ledger_b.csv
-      amount=90.00 date=2026-01-04
+      account= amount=90.00 date=2026-01-04
 
 Notes: 1
    1. day_precision              key=TX-1007  (a line 8 b line 7)
