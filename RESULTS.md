@@ -22,21 +22,21 @@ moved.
 
 | Item | Value |
 | ---- | ----- |
-| Date of run | 2026-12-20, 20:15 to 20:19 UTC |
+| Date of run | 2026-12-20, 20:27 to 20:30 UTC |
 | Python | 3.10.12 |
 | Platform | Linux-7.3.4-x86_64-with-glibc2.35 |
 | Packages installed for the run | none; the tool and the suite import only the standard library |
 | Files installed from this repository | none; the tool is run from the checkout |
-| Commit measured | 062f8cd985aa93454303d737b0d61c6a1f60adf0 |
+| Commit measured | 94fe6c34236a34a8678c4fcf246af2a63a2d6348 |
 | Working tree at that moment | clean |
-| Tree fingerprint (every file git reports, except this page, RESULTS.md and evidence.json) | `08666511035685d31b41ca56c296467b5d65d470` |
+| Tree fingerprint (every file git reports, except this page, RESULTS.md and evidence.json) | `070078727b7954403cb8b59d14eda5119247621e` |
 | Tests discovered, run and passed | 352, 352, 352 |
 | Tests failed, errors, skipped | 0, 0, 0 |
-| Suite duration | 41.887 s |
+| Suite duration | 41.621 s |
 | Self verification | 6/7 checks, 0 failed, 1 skipped |
-| Fuzz cases, crashes, timeouts, seconds | 300, 0, 0, 16.928 |
+| Fuzz cases, crashes, timeouts, seconds | 300, 0, 0, 16.747 |
 | Benchmark rows a, rows b, matched, differences | 20000, 19626, 19626, 1197 |
-| Benchmark seconds, peak memory MiB | 3.215, 109.2 |
+| Benchmark seconds, peak memory MiB | 3.222, 109.1 |
 
 <!-- evidence:run:end -->
 
@@ -60,7 +60,7 @@ Output, last lines:
 ```
 ................................................................................................................................................................................................................................................................................................................................................................
 ----------------------------------------------------------------------
-Ran 352 tests in 41.887s
+Ran 352 tests in 41.621s
 
 OK
 ```
@@ -71,7 +71,7 @@ OK
 - failed: 0
 - errors: 0
 - skipped: 0
-- duration: 41.887 s
+- duration: 41.621 s
 
 This is the suite a judge runs anywhere: `tests`, on the version of Python
 that ran it. The peak measurements are not in it. They live in
@@ -111,7 +111,7 @@ chosen pairing:
   a2    <-> b2     cost 2 1 0 0.090909 0
 
 
-LedgerDiff self verification 2026-12-20T20:18:18+00:00
+LedgerDiff self verification 2026-12-20T20:29:45+00:00
 
 record = the check compares against the recorded run in evidence.json
 local  = the check measures this checkout only and has no recorded counterpart
@@ -161,8 +161,8 @@ bytes in b: 623712
 matched rows: 19626
 differences: 1197
 notes: 0
-seconds: 3.215
-peak memory MiB: 109.2
+seconds: 3.222
+peak memory MiB: 109.1
 exit code: 1
 ```
 
@@ -189,7 +189,7 @@ cases: 300
 crashes: 0
 timeouts: 0
 exit codes: 0 x6, 1 x45, 3 x249
-seconds: 16.928
+seconds: 16.747
 ```
 
 <!-- evidence:fuzz:end -->
