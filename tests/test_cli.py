@@ -153,16 +153,29 @@ class CliTest(TempDirTestCase):
         self.assertEqual(first.returncode, second.returncode)
 
     @unittest.skipIf(os.environ.get("LEDGERDIFF_NESTED") == "1", "nested clean checkout run")
-    def test_single_command_runs_from_a_clean_checkout(self) -> None:
-        target = self.dir / "checkout"
-        shutil.copytree(
-            ROOT,
-            target,
-            ignore=shutil.ignore_patterns("__pycache__", ".git", "*.pyc"),
+    def test_runs_from_a_fresh_clone_in_a_fresh_venv(self) -> None:
+        if not (ROOT / ".git").exists():
+            self.skipTest("not running from a git checkout")
+        target = self.dir / "clone"
+        clone = subprocess.run(
+            ["git", "clone", "--quiet", str(ROOT), str(target)],
+            capture_output=True,
+            text=True,
         )
+        self.assertEqual(clone.returncode, 0, clone.stderr)
+        if not (target / "tests").is_dir():
+            self.skipTest("the clone has no commits to test")
+        venv_dir = self.dir / "venv"
+        made = subprocess.run(
+            [sys.executable, "-m", "venv", str(venv_dir)], capture_output=True, text=True
+        )
+        self.assertEqual(made.returncode, 0, made.stderr)
+        python = venv_dir / "bin" / "python"
+        if not python.exists():  # pragma: no cover - platform guard
+            self.skipTest("this platform has no venv python")
         environment = dict(os.environ, LEDGERDIFF_NESTED="1", PYTHONDONTWRITEBYTECODE="1")
         completed = subprocess.run(
-            [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-t", "."],
+            [str(python), "-m", "unittest", "discover", "-s", "tests", "-t", "."],
             cwd=str(target),
             capture_output=True,
             text=True,

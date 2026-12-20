@@ -72,7 +72,10 @@ class MatchingTest(TempDirTestCase):
             "A1,10,2026-01-01,ok,REF-9\n"
         )
         result = self.run_pair(text, "id,amount,date,ref,note\nA1,10,2026-01-01,REF-9,ok\n")
-        self.assertIn("duplicate_field_order", self.codes(result))
+        self.assertEqual([finding.code for finding in result.differences], ["duplicate_count_mismatch"])
+        self.assertEqual([finding.code for finding in result.notes], ["duplicate_field_order"])
+        self.assertEqual(result.notes[0].detail["lines"], "2, 3")
+        self.assertEqual(result.matched, 1)
 
     def test_pairing_prefers_the_amount_match(self) -> None:
         # The naive pairing (row 1 with row 1) would report two amount differences.
