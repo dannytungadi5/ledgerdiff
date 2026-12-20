@@ -263,6 +263,7 @@ def render_text(
     right,
     max_findings: int = 200,
     show_notes: bool = True,
+    mode: str = "",
 ) -> str:
     left = _view(left)
     right = _view(right)
@@ -277,6 +278,10 @@ def render_text(
             _safe(right.path),
         )
     )
+    if mode:
+        # The mode is the plan the run was executed under: the same one the
+        # memory guard estimated and the reader followed.
+        lines.append("mode: %s" % mode)
     lines.append(
         "key: %s, amount: %s, date: %s"
         % (
@@ -405,6 +410,7 @@ def render_json(
     config: MatchConfig,
     left,
     right,
+    mode: str = "",
 ) -> str:
     left = _view(left)
     right = _view(right)
@@ -428,6 +434,7 @@ def render_json(
                 "inclusive": config.tolerance.inclusive,
             },
             "date_granularity": config.date_granularity,
+            "mode": mode,
         },
         "files": {
             "a": left.as_json(),

@@ -554,6 +554,17 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             raise UsageError(
                 "compare two files or two directories, not one of each"
             )
+        # One plan, decided once: the memory guard estimates for it, the reader
+        # executes it, and the report says which one it was. Asking for
+        # --explain-key with an account column skips the partition and reads both
+        # files whole, so that run is planned as a whole-file read.
+        if left_is_dir:
+            mode = "directory, one file per account"
+        elif config.account_column and args.explain_key is None:
+            mode = "account partition, one account at a time"
+        else:
+            mode = "whole file"
+        will_partition = mode.startswith("account partition")
         if left_is_dir and args.account_column:
             raise UsageError(
                 "in directory mode each file is one account; --account-column is for single files"
@@ -569,7 +580,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         refusal = budget.check(
             total_bytes,
             total_rows,
-            bool(config.account_column),
+            will_partition,
             budget.available_bytes(),
             allow=args.ignore_memory_guard,
         )
@@ -665,7 +676,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if args.write_config:
             _write_settings(Path(args.write_config), args)
         if args.format == "json":
-            _write(render_json(result, config, left, right) + "\n")
+            _write(render_json(result, config, left, right, mode=mode) + "\n")
         else:
             _write(
                 render_text(
@@ -675,6 +686,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     right,
                     max_findings=args.max_findings,
                     show_notes=not args.no_notes,
+                    mode=mode,
                 )
                 + "\n"
             )
