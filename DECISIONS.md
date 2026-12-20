@@ -11,7 +11,7 @@ The rules this tool runs by, and why. Each decision names the code and the test 
 
 ## 2. Every finding carries a code from a closed list
 
-The report is not prose. Each difference has a code (`amount_outside_tolerance`, `only_in_a`, `duplicate_count_mismatch`, `date_timezone_conflict`, and so on) so a pipeline can branch on it, and a new code only appears when a case is added deliberately.
+The report is not prose. Each difference has a code (`amount_outside_tolerance`, `only_in_a`, `duplicate_count_mismatch`, `column_missing_in_b`, and so on), and each note has one too (`date_timezone_conflict`, `large_group_greedy`, `ambiguous_date_order`, and so on) so a pipeline can branch on it, and a new code only appears when a case is added deliberately.
 
 - Code: `ledgerdiff/matching.py` (`Finding`), `ledgerdiff/report.py`
 - Tests: `test_json_report_is_valid_and_structured`, plus every test that asserts an exact list of codes
@@ -67,7 +67,7 @@ Dates are compared on the UTC day by default. The same instant written with a di
 
 ## 10. Exit codes carry the verdict
 
-0 reconciled, 1 differences, 2 bad command line, 3 unreadable input. A shell can branch on the result without parsing the report.
+0 reconciled, 1 differences, 2 bad command line, 3 unreadable input or a pair this machine cannot be expected to hold, 4 the report or the run's own scratch file could not be written. A shell can branch on the result without parsing the report. Entries 26 and 53 record how 4 came to cover the scratch file as well as the report.
 
 - Code: `ledgerdiff/cli.py`
 - Tests: `test_reconciled_files_exit_zero`, `test_differences_exit_one`, `test_usage_error_exits_two`, `test_unreadable_input_exits_three`
@@ -365,6 +365,8 @@ The workflow had no `permissions` block, which leaves the token on whatever the 
 
 ## 46. The estimate is fitted, the two paths are compared on 200 pairs, and every finding code has a worked example
 
+**Partly superseded by entry 52.** The fit this entry records was made before findings and decisions moved to disk; entry 52 refits it, and entries 54 and 55 change what the partitioned path charges.
+
 > Superseded in one respect: entry 48 made the guard estimate for the plan the run will
 > actually execute, so the estimate is no longer chosen from the account column alone. The
 > fitted terms themselves are still the ones this entry measured.
@@ -452,7 +454,11 @@ re-deriving them.
 - Code: `ledgerdiff/matching.py`, `ledgerdiff/cli.py`, `ledgerdiff/report.py`, `ledgerdiff/budget.py`, `tests/support.py`, `tests_heavy/`, `demo.py`
 - Tests: `tests/test_trail.py`, `tests/test_budget.py`, `tests/test_demo.py`, `tests_heavy/test_calibration.py`, `tests_heavy/test_guard_estimate.py`, `tests_heavy/test_limits.py`, `tests_heavy/test_partition_cost.py`
 
+*There is no entry 49. The numbering skipped from 48 to 50 when 50 was written, and the gap is left as it is rather than renumbering the entries after it, because other entries and the README cite them by number.*
+
 ## 50. The guard was blind to width, and one key group could take the process down
+
+**Partly superseded by entries 52 and 55.** The cell term this entry added was refitted in 52, and the partitioned byte term it left at 0.2 of the whole file is charged on the largest part in 55.
 
 Two defects came out of an end-to-end audit with judge-style inputs, and neither was reachable from the quickstart.
 
@@ -513,6 +519,8 @@ than failing, and the spool directory is removed however the run ends.
 - Tests: `tests/test_spool_identity.py`, `tests/spool_fixtures.py`, `tests_heavy/test_spool_peak.py`
 
 ## 52. The guard's constants were refitted when the report stopped holding the run
+
+**Partly superseded by entries 54 and 55.** The constants here are the spooled model's; 54 moves the partitioned cell term to the largest account and 55 moves the byte term with it, and the in-memory figures quoted here are the ones the fallback path still uses.
 
 Moving findings and decisions to disk halved the peak on most shapes and cut it
 far more on the partitioned path, and the estimate in `budget.py` still carried

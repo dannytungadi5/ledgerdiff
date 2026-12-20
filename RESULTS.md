@@ -9,11 +9,14 @@ table records the commit, the working tree state, the files that differed if
 any, and a fingerprint of the tree. Nothing is installed to run it, because the
 tool and the suite import only the standard library.
 
-The fingerprint covers every file git reports in the checkout except three:
-`README.md` and `RESULTS.md`, which are rendered from this record, and
-`evidence.json`, which carries the fingerprint. That is the same rule the README
-states, and it is what lets the fingerprint of the publishing commit match the
-commit the numbers were measured on. `python3 record_evidence.py --fingerprint`
+In plain terms: the fingerprint is a hash of the files that produce the numbers,
+which is every file git reports in the checkout except the three the record
+itself writes - `README.md` and `RESULTS.md`, which are rendered from this
+record, and `evidence.json`, which carries the fingerprint. So the hash covers
+the code, the tests, the data files and the documentation the numbers are not
+rendered into, and it does not cover the three files that publish them. That is
+what lets the fingerprint of the publishing commit equal the fingerprint of the
+commit the numbers were measured on; it is not a hash of the whole checkout. `python3 record_evidence.py --fingerprint`
 prints the fingerprint of any checkout; `python3 verify.py` fails when the
 recorded commit is not in the history of the tree, or when the fingerprint has
 moved.
@@ -22,25 +25,25 @@ moved.
 
 | Item | Value |
 | ---- | ----- |
-| Date of run | 2026-12-20, 21:10 to 21:13 UTC |
+| Date of run | 2026-12-20, 21:48 to 21:52 UTC |
 | Python | 3.10.12 |
 | Platform | Linux-7.3.4-x86_64-with-glibc2.35 |
 | Packages installed for the run | none; the tool and the suite import only the standard library |
 | Files installed from this repository | none; the tool is run from the checkout |
-| Commit measured | 6c1959ddcaa05b338490745ab3be3e4bdc02db8e |
+| Commit measured | c2f30bbdc277a023719afb869f406a3ad9261c5a |
 | Working tree at that moment | clean |
-| Tree fingerprint (every file git reports, except this page, RESULTS.md and evidence.json) | `84b769281826a0563cc185ff8b90bcb13cc32c9b` |
+| Tree fingerprint (every file git reports, except this page, RESULTS.md and evidence.json) | `0c16ed81dea83b13476b0137c0ff9a8a7c272390` |
 | Tests discovered, run and passed | 368, 368, 368 |
 | Tests failed, errors, skipped | 0, 0, 0 |
-| Suite duration | 42.192 s |
+| Suite duration | 42.781 s |
 | Self verification | 6/7 checks, 0 failed, 1 skipped |
-| Fuzz cases, crashes, timeouts, seconds | 300, 0, 0, 16.922 |
+| Fuzz cases, crashes, timeouts, seconds | 300, 0, 0, 17.099 |
 | Benchmark rows a, rows b, matched, differences | 20000, 19626, 19626, 1197 |
-| Benchmark seconds, peak memory MiB | 3.206, 109.1 |
+| Benchmark seconds, peak memory MiB | 3.216, 109.3 |
 
 <!-- evidence:run:end -->
 
-The four steps in CI on every push are the exact arithmetic oracle, the full suite, `verify.py` and the fuzz run, on Python 3.10, 3.11 and 3.12, and a fifth job runs the heavy measurements in `tests_heavy` on Python 3.12 on Linux:
+CI runs four jobs on every push. Three of them run the same four steps, the exact arithmetic oracle, the full suite, `verify.py` and the fuzz run, once each on Python 3.10, 3.11 and 3.12; the fourth runs the heavy measurements in `tests_heavy` on Python 3.12 on Linux:
 <https://github.com/dannytungadi5/ledgerdiff/actions/workflows/verify.yml>. The
 numbers below are one local run, with the window and the tree it was taken from;
 the CI runs are the check that they still hold on the three versions. The benchmark is not one of those steps: it does not run in CI, so its two lines above are this local run only and no job re-measures them.
@@ -60,7 +63,7 @@ Output, last lines:
 ```
 ................................................................................................................................................................................................................................................................................................................................................................................
 ----------------------------------------------------------------------
-Ran 368 tests in 42.192s
+Ran 368 tests in 42.781s
 
 OK
 ```
@@ -71,7 +74,7 @@ OK
 - failed: 0
 - errors: 0
 - skipped: 0
-- duration: 42.192 s
+- duration: 42.781 s
 
 This is the suite a judge runs anywhere: `tests`, on the version of Python
 that ran it. The peak measurements are not in it. They live in
@@ -111,7 +114,7 @@ chosen pairing:
   a2    <-> b2     cost 2 1 0 0.090909 0
 
 
-LedgerDiff self verification 2026-12-20T21:12:39+00:00
+LedgerDiff self verification 2026-12-20T21:51:13+00:00
 
 record = the check compares against the recorded run in evidence.json
 local  = the check measures this checkout only and has no recorded counterpart
@@ -161,8 +164,8 @@ bytes in b: 623712
 matched rows: 19626
 differences: 1197
 notes: 0
-seconds: 3.206
-peak memory MiB: 109.1
+seconds: 3.216
+peak memory MiB: 109.3
 exit code: 1
 ```
 
@@ -189,7 +192,7 @@ cases: 300
 crashes: 0
 timeouts: 0
 exit codes: 0 x6, 1 x45, 3 x249
-seconds: 16.922
+seconds: 17.099
 ```
 
 <!-- evidence:fuzz:end -->
