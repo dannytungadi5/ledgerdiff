@@ -711,7 +711,11 @@ once, so the part is the wrong quantity, and the 4.05 and 75 coefficients were
 fitted on whole inputs in the first place. The message prints the floor and the
 three terms it charged, the way the partition refusal does, and
 `tests/test_budget.py::TheFallbackChargesTheWholeInput` pins the two paths apart
-so the part charging cannot leak back into the fallback. The README paragraph that said
+so the part charging cannot leak back into the fallback, and
+`tests_heavy/test_spool_peak.py::TheFallbackIsChargedForWhatItHolds` measures the
+path itself by patching the spool out: 40 accounts of 5,000 rows by 500 columns
+peaked at 374.3 MiB, the part-charged estimate was 62.3, and the whole-input
+estimate the code now uses is 449.4, 1.20 times the peak. The README paragraph that said
 this fallback was the one place the estimate is low now says what the code does,
 and so does entry 54.
 

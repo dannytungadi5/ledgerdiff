@@ -215,3 +215,105 @@ class ThePartitionedByteTermSeesTheLargestPart(unittest.TestCase):
 
     def test_two_accounts_of_long_rows(self) -> None:
         self._check(2)
+
+
+def _peak_without_spool(args):
+    """Run the CLI with its spool patched to fail, and return (completed, peak MiB).
+
+    The peak wrapper in ``support`` runs ``python -m ledgerdiff``, which cannot
+    be patched from outside the process. This one runs a small program that
+    patches the spool out and then calls the same entry point, under the same
+    rusage measurement.
+    """
+
+    import subprocess
+    import sys
+
+    from tests_heavy.support import ROOT, peak_of
+
+    program = (
+        "import sys\n"
+        "from ledgerdiff import cli\n"
+        "class Refusing:\n"
+        "    def __init__(self):\n"
+        "        raise OSError(13, 'Permission denied')\n"
+        "cli.Spool = Refusing\n"
+        "raise SystemExit(cli.main(sys.argv[1:]))\n"
+    )
+    wrapper = (
+        "import resource, subprocess, sys\n"
+        "completed = subprocess.run("
+        "[sys.executable, '-c', sys.argv[1], *sys.argv[2:]],"
+        " capture_output=True, text=True)\n"
+        "usage = resource.getrusage(resource.RUSAGE_CHILDREN)\n"
+        "units = 1024 * 1024 if sys.platform == 'darwin' else 1024\n"
+        "sys.stderr.write('PEAK_MIB %.1f\\n' % (usage.ru_maxrss / units))\n"
+        "sys.stderr.write(completed.stderr)\n"
+        "sys.exit(completed.returncode)\n"
+    )
+    completed = subprocess.run(
+        [sys.executable, "-c", wrapper, program, *args],
+        cwd=str(ROOT),
+        capture_output=True,
+        text=True,
+    )
+    return completed, peak_of(completed.stderr)
+
+
+class TheFallbackIsChargedForWhatItHolds(unittest.TestCase):
+    """A run with no scratch file holds every part, so it is charged for every part.
+
+    The largest-part figures belong to the spooled partitioned path, where one
+    account is in memory at a time. Charged on the fallback, they understate a
+    run with many accounts: at 40 accounts of 5,000 rows by 500 columns the
+    estimate was 62.3 MiB against a real peak of 374.6. The run below is made
+    to take the fallback for real, by pointing TMPDIR at a directory that does
+    not exist, so the figure is the path's own peak and not a stand-in.
+    """
+
+    def test_forty_accounts_of_wide_rows(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            header = ",".join(
+                ["id", "account", "amount", "date"] + ["c%d" % i for i in range(4, 500)]
+            )
+            body = "".join(
+                ",".join(
+                    ["K%06d" % i, "AC-%03d" % (i % 40), "1", "2026-01-01"]
+                    + ["1"] * 496
+                )
+                + "\n"
+                for i in range(5000)
+            )
+            paths = []
+            for name in ("a.csv", "b.csv"):
+                path = root / name
+                path.write_text(header + "\n" + body, encoding="utf-8")
+                paths.append(str(path))
+            from ledgerdiff import budget
+
+            total_bytes, total_rows, total_cells = budget.measure_with_cells(
+                tuple(paths)
+            )
+            cells, part_bytes = budget.largest_account_part(tuple(paths), "account")
+            estimate = budget.estimate_without_spool(
+                total_bytes,
+                total_rows,
+                True,
+                total_cells,
+                largest_cells=cells,
+                largest_bytes=part_bytes,
+            ) / (1024 * 1024)
+            # The fallback is reached by patching the spool out, because a
+            # TMPDIR that cannot be written is skipped by tempfile rather than
+            # refused: the run has to be made to hold its report in memory.
+            completed, peak = _peak_without_spool(
+                ["--ignore-memory-guard", "--account-column", "account", *paths]
+            )
+            self.assertEqual(completed.returncode, 0, completed.stderr[-400:])
+            self.assertGreaterEqual(
+                estimate, peak, "estimated %.1f, needed %.1f" % (estimate, peak)
+            )
+            self.assertLess(
+                estimate, 2.0 * peak, "estimated %.1f against %.1f" % (estimate, peak)
+            )
