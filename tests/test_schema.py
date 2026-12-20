@@ -174,3 +174,219 @@ class ExplainExit(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HeaderSpelling(unittest.TestCase):
+    """A column is the same column whatever case its header uses."""
+
+    def test_case_difference_is_not_a_schema_difference(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            left = _write(root / "a.csv", "id,date,amount,note\nA1,2026-01-01,10,alpha\n")
+            right = _write(root / "b.csv", "ID,DATE,AMOUNT,NOTE\nA1,2026-01-01,10,alpha\n")
+            code, out, _ = _run([str(left), str(right), "--compare-all", "--format", "json"])
+            self.assertEqual(code, 0)
+            payload = json.loads(out)
+            self.assertEqual(payload["differences"], [])
+            self.assertEqual(payload["summary"]["compared_columns"], ["note"])
+
+    def test_case_difference_does_not_hide_a_real_difference(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            left = _write(root / "a.csv", "id,date,amount,Note\nA1,2026-01-01,10,alpha\n")
+            right = _write(root / "b.csv", "id,date,amount,NOTE\nA1,2026-01-01,10,beta\n")
+            code, out, _ = _run([str(left), str(right), "--compare-all", "--format", "json"])
+            self.assertEqual(code, 1)
+            payload = json.loads(out)
+            codes = {finding["code"] for finding in payload["differences"]}
+            self.assertEqual(codes, {"field_mismatch"})
+            self.assertEqual(payload["differences"][0]["detail"]["column"], "Note")
+
+    def test_compare_option_is_matched_case_insensitively(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            left = _write(root / "a.csv", "id,date,amount,Note\nA1,2026-01-01,10,alpha\n")
+            right = _write(root / "b.csv", "id,date,amount,note\nA1,2026-01-01,10,beta\n")
+            code, out, _ = _run([str(left), str(right), "--compare", "NOTE", "--format", "json"])
+            self.assertEqual(code, 1)
+            payload = json.loads(out)
+            self.assertEqual(payload["summary"]["compared_columns"], ["Note"])
+
+
+class PerFileSchema(unittest.TestCase):
+    """A column one account file lacks is a fact about that file, not a blank cell."""
+
+    def _tree(self, root: Path) -> None:
+        _write(root / "L" / "ACC-1.csv", "id,date,amount,ref\nA1,2026-01-01,10,r-1\n")
+        _write(root / "L" / "ACC-2.csv", "id,date,amount,ref\nB1,2026-01-02,20,r-2\n")
+        _write(root / "R" / "ACC-1.csv", "id,date,amount,ref\nA1,2026-01-01,10,r-1\n")
+        _write(root / "R" / "ACC-2.csv", "id,date,amount\nB1,2026-01-02,20\n")
+
+    def test_missing_column_is_reported_against_the_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._tree(root)
+            code, out, _ = _run(
+                [str(root / "L"), str(root / "R"), "--compare-all", "--format", "json"]
+            )
+            self.assertEqual(code, 1)
+            payload = json.loads(out)
+            codes = {finding["code"] for finding in payload["differences"]}
+            self.assertEqual(codes, {"column_missing_in_file"})
+            finding = payload["differences"][0]
+            self.assertEqual(finding["detail"]["column"], "ref")
+            self.assertTrue(finding["detail"]["file"].endswith("ACC-2.csv"))
+
+    def test_missing_column_does_not_become_a_field_mismatch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._tree(root)
+            code, out, _ = _run([str(root / "L"), str(root / "R"), "--compare-all"])
+            self.assertEqual(code, 1)
+            self.assertNotIn("field_mismatch", out)
+            self.assertIn("column_missing_in_file", out)
+
+    def test_schema_finding_counts_as_one_difference(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._tree(root)
+            code, out, _ = _run(
+                [str(root / "L"), str(root / "R"), "--compare-all", "--format", "json"]
+            )
+            payload = json.loads(out)
+            self.assertEqual(payload["summary"]["differences"], 1)
+
+
+class DirectoryLimits(unittest.TestCase):
+    def test_byte_limit_reaches_directory_mode(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write(root / "L" / "ACC-1.csv", "id,date,amount\nA1,2026-01-01,10\n")
+            _write(root / "R" / "ACC-1.csv", "id,date,amount\nA1,2026-01-01,10\n")
+            code, _, err = _run([str(root / "L"), str(root / "R"), "--max-bytes", "10"])
+            self.assertEqual(code, 3)
+            self.assertIn("byte limit", err)
+
+    def test_row_limit_reaches_directory_mode(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write(root / "L" / "ACC-1.csv", "id,date,amount\nA1,2026-01-01,10\nA2,2026-01-02,20\n")
+            _write(root / "R" / "ACC-1.csv", "id,date,amount\nA1,2026-01-01,10\n")
+            code, _, err = _run([str(root / "L"), str(root / "R"), "--max-rows", "1"])
+            self.assertEqual(code, 3)
+            self.assertIn("data rows", err)
+
+    def test_entry_that_is_not_a_file_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write(root / "L" / "ACC-1.csv", "id,date,amount\nA1,2026-01-01,10\n")
+            (root / "L" / "nested").mkdir()
+            _write(root / "R" / "ACC-1.csv", "id,date,amount\nA1,2026-01-01,10\n")
+            code, _, err = _run([str(root / "L"), str(root / "R")])
+            self.assertEqual(code, 3)
+            self.assertIn("not a regular file", err)
+
+
+class AmountRange(unittest.TestCase):
+    def test_absurd_exponent_is_refused_without_a_huge_report(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            left = _write(root / "a.csv", "id,date,amount\nA1,2026-01-01,1e999999\n")
+            right = _write(root / "b.csv", "id,date,amount\nA1,2026-01-01,10\n")
+            code, out, _ = _run([str(left), str(right)])
+            self.assertEqual(code, 3)
+            self.assertIn("unparseable_amount", out)
+            self.assertLess(len(out), 5000)
+
+    def test_large_but_real_amount_still_parses(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            amount = "123.456.789.012.345.678.901.234.567.890,12"
+            left = _write(root / "a.csv", "id,date,amount\nA1,2026-01-01,%s\n" % amount)
+            right = _write(root / "b.csv", "id,date,amount\nA1,2026-01-01,%s\n" % amount)
+            code, _, _ = _run(
+                [
+                    str(left),
+                    str(right),
+                    "--decimal-separator",
+                    ",",
+                    "--thousands-separator",
+                    ".",
+                ]
+            )
+            self.assertEqual(code, 0)
+
+
+class WriteFailure(unittest.TestCase):
+    @unittest.skipUnless(os.path.exists("/dev/full"), "needs a full device to write to")
+    def test_a_failed_report_write_has_its_own_status(self):
+        import subprocess
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            left = _write(root / "a.csv", "id,date,amount\nA1,2026-01-01,10\n")
+            right = _write(root / "b.csv", "id,date,amount\nA1,2026-01-01,10\n")
+            with open("/dev/full", "wb") as sink:
+                completed = subprocess.run(
+                    [os.environ.get("PYTHON", "python3"), "-m", "ledgerdiff", str(left), str(right)],
+                    cwd=str(Path(__file__).resolve().parent.parent),
+                    stdout=sink,
+                    stderr=subprocess.PIPE,
+                )
+            self.assertEqual(
+                completed.returncode, 4, completed.stderr.decode("utf-8", "replace")
+            )
+            self.assertIn(b"could not be written", completed.stderr)
+            self.assertNotIn(b"Traceback", completed.stderr)
+
+
+class Sanitisation(unittest.TestCase):
+    def test_title_and_configuration_values_are_escaped(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            left = _write(
+                root / "bidi_\u202e_a.csv", "id,date,amount,no\x07te\nA1,2026-01-01,10,x\n"
+            )
+            right = _write(root / "b.csv", "id,date,amount,no\x07te\nA1,2026-01-01,10,y\n")
+            code, out, _ = _run([str(left), str(right), "--compare-all"])
+            self.assertNotIn("\u202e", out)
+            self.assertNotIn("\x07", out)
+            self.assertIn("\\u202e", out)
+            self.assertIn("\\x07", out)
+
+    def test_part_names_are_escaped(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write(root / "L" / "ACC_\u202e1.csv", "id,date,amount\nA1,2026-01-01,10\n")
+            _write(root / "R" / "ACC_1.csv", "id,date,amount\nA1,2026-01-01,10\n")
+            code, out, _ = _run([str(root / "L"), str(root / "R")])
+            self.assertNotIn("\u202e", out)
+            self.assertIn("\\u202e", out)
+
+
+class StatusPrecedence(unittest.TestCase):
+    def test_status_module_decides_once(self):
+        from ledgerdiff.findings import Finding
+        from ledgerdiff.status import EXIT_DIFFERENCES, EXIT_INPUT, EXIT_OK, exit_code_for
+
+        class Result:
+            def __init__(self, findings):
+                self.findings = findings
+
+            @property
+            def differences(self):
+                return [f for f in self.findings if f.severity == "difference"]
+
+        clean = Result([])
+        differing = Result(
+            [Finding(code="only_in_a", severity="difference", key="A1", message="x")]
+        )
+        unreadable = Result(
+            [
+                Finding(code="unparseable_amount", severity="difference", key="A1", message="x"),
+                Finding(code="only_in_b", severity="difference", key="A2", message="y"),
+            ]
+        )
+        self.assertEqual(exit_code_for(clean), EXIT_OK)
+        self.assertEqual(exit_code_for(differing), EXIT_DIFFERENCES)
+        self.assertEqual(exit_code_for(unreadable), EXIT_INPUT)
