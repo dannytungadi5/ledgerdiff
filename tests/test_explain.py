@@ -37,6 +37,14 @@ class ExplainTest(TempDirTestCase):
         config, left, right = self.pair()
         self.assertEqual(explain_key(left, right, config, "K9"), [])
 
+    def test_explain_of_a_bad_row_shows_it_rather_than_saying_not_found(self) -> None:
+        left = write_file(self.path("a.csv"), "id,date,amount\nA1,2026-01-01,ten\n")
+        right = write_file(self.path("b.csv"), "id,date,amount\nA1,2026-01-01,10\n")
+        completed = run_cli([left, right, "--explain-key", "A1"])
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertIn("unreadable row", completed.stdout)
+        self.assertIn("unparseable_amount", completed.stdout)
+
     def test_cli_explain_prints_the_decision_and_exits_zero(self) -> None:
         left = write_file(self.path("a.csv"), LEFT)
         right = write_file(self.path("b.csv"), RIGHT)
