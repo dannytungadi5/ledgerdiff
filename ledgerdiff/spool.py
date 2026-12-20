@@ -121,6 +121,15 @@ def finding_line(finding) -> Dict[str, Any]:
     }
 
 
+class SpoolError(Exception):
+    """The run's own scratch file could not be written.
+
+    Kept apart from an input error: a full disk or a temporary directory that
+    cannot be created says nothing about the ledgers, and reporting it as an
+    unreadable input would send the reader to the wrong file.
+    """
+
+
 class Spool:
     """A throwaway directory holding the run's findings and decisions."""
 
@@ -137,9 +146,17 @@ class Spool:
         return handle
 
     def write(self, kind: str, line: Dict[str, Any]) -> None:
-        handle = self._handle(kind)
-        handle.write(json.dumps(line, ensure_ascii=False, separators=(",", ":")))
-        handle.write("\n")
+        try:
+            handle = self._handle(kind)
+            handle.write(json.dumps(line, ensure_ascii=False, separators=(",", ":")))
+            handle.write("\n")
+        except OSError as error:
+            raise SpoolError(
+                "the run's scratch file under %s could not be written (%s); the "
+                "ledgers were not the problem. Free space there, point TMPDIR at "
+                "a directory with room, or raise --max-bytes"
+                % (self.directory, error.strerror or error)
+            )
 
     def _flush(self, kind: str) -> None:
         handle = self._handles.get(kind)

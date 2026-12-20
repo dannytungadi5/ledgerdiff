@@ -25,7 +25,7 @@ from .model import InputError, UsageError
 from . import budget
 from .partition import PartitionNotPossible, match_by_account
 from .report import SideView, escape_text, iter_json, render_text
-from .spool import Spool
+from .spool import Spool, SpoolError
 from .status import (
     EXIT_INPUT,
     EXIT_OK,
@@ -739,6 +739,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     except InputError as error:
         sys.stderr.write("ledgerdiff: %s\n" % error.message)
         return EXIT_INPUT
+    except SpoolError as error:
+        _silence_stdout()
+        sys.stderr.write("ledgerdiff: %s\n" % error)
+        return EXIT_OUTPUT
     except OutputError as error:
         _silence_stdout()
         sys.stderr.write("ledgerdiff: the output could not be written (%s)\n" % error)
