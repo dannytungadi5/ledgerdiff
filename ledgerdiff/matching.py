@@ -534,7 +534,8 @@ def match(
                         code=problem,
                         severity="difference",
                         key=record.key_text,
-                        message="%s: %s" % (prepared.table.path, _problem_message(problem)),
+                        message="%s: %s"
+                        % (record.source or prepared.table.path, _problem_message(problem)),
                         line_a=record.line if record.side == "a" else None,
                         line_b=record.line if record.side == "b" else None,
                         detail=_describe_record(record),
@@ -734,7 +735,7 @@ def match(
                 code="only_in_a",
                 severity="difference",
                 key=key_text,
-                message="present only in %s" % left.table.path,
+                message="present only in %s" % (record.source or left.table.path),
                 line_a=record.line,
                 detail={**_describe_record(record), "account": record.account or ""},
             )
@@ -747,7 +748,7 @@ def match(
                 code="only_in_b",
                 severity="difference",
                 key=key_text,
-                message="present only in %s" % right.table.path,
+                message="present only in %s" % (record.source or right.table.path),
                 line_b=record.line,
                 detail={**_describe_record(record), "account": record.account or ""},
             )

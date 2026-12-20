@@ -71,6 +71,10 @@ def _duplicate_findings(
         other = buckets_right.get(fingerprint, [])
         if len(rows) < 2 and len(other) < 2:
             continue
+        # A directory run reads one file per account, so the file a row came
+        # from is the row's own, not the first file the side was read from.
+        left_path = _source_of(rows, left.table.path)
+        right_path = _source_of(other, right.table.path)
         if not other:
             findings.append(
                 Finding(
@@ -78,7 +82,7 @@ def _duplicate_findings(
                     severity="note",
                     key=key_text,
                     message="%d identical rows in %s with no counterpart in %s"
-                    % (len(rows), left.table.path, right.table.path),
+                    % (len(rows), left_path, right_path),
                     detail={"count": str(len(rows)), "side": "a"},
                 )
             )
@@ -100,7 +104,7 @@ def _duplicate_findings(
                     severity="difference",
                     key=key_text,
                     message="identical rows appear %d time(s) in %s but %d time(s) in %s"
-                    % (len(rows), left.table.path, len(other), right.table.path),
+                    % (len(rows), left_path, len(other), right_path),
                     detail={"count_a": str(len(rows)), "count_b": str(len(other))},
                 )
             )
@@ -113,11 +117,21 @@ def _duplicate_findings(
                 severity="note",
                 key=key_text,
                 message="%d identical rows in %s with no counterpart in %s"
-                % (len(rows), right.table.path, left.table.path),
+                % (len(rows), _source_of(rows, right.table.path),
+                   _source_of(list(buckets_left.values())[0] if buckets_left else [], left.table.path)),
                 detail={"count": str(len(rows)), "side": "b"},
             )
         )
     return findings
+
+def _source_of(rows: Sequence[Record], fallback: str) -> str:
+    """The file a row came from, which a directory run reads one account per file."""
+
+    for record in rows:
+        if record.source:
+            return record.source
+    return fallback
+
 
 def _field_order_findings(
     key_text: str, side: str, rows: Sequence[Record], table_path: str
@@ -140,7 +154,7 @@ def _field_order_findings(
                     severity="note",
                     key=key_text,
                     message="the same values appear in a different column order in %s (lines %s)"
-                    % (table_path, lines),
+                    % (_source_of(same, table_path), lines),
                     detail={"side": side, "lines": lines},
                 )
             )
