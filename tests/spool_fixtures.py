@@ -159,9 +159,7 @@ def _inside(directory: str):
         os.chdir(previous)
 
 
-def run_fixture(
-    item: Fixture, spooled: bool = False, materiality: bool = False
-) -> Dict[str, str]:
+def run_fixture(item: Fixture, spooled: bool = False) -> Dict[str, str]:
     """Reconcile one fixture and render it every way the CLI can."""
 
     import tempfile
@@ -187,18 +185,16 @@ def run_fixture(
 
                 with Spool() as spool:
                     result = match(left, right, config, spool=spool)
-                    return _render(result, config, left, right, materiality)
+                    return _render(result, config, left, right)
             result = match(left, right, config)
-            return _render(result, config, left, right, materiality)
+            return _render(result, config, left, right)
 
 
-def _render(result, config, left, right, materiality: bool = False) -> Dict[str, str]:
+def _render(result, config, left, right) -> Dict[str, str]:
     from ledgerdiff.report import render_json, render_text
 
     return {
-        "text": render_text(result, config, left, right, materiality=materiality),
-        "text_truncated": render_text(
-            result, config, left, right, max_findings=2, materiality=materiality
-        ),
-        "json": render_json(result, config, left, right, materiality=materiality),
+        "text": render_text(result, config, left, right),
+        "text_truncated": render_text(result, config, left, right, max_findings=2),
+        "json": render_json(result, config, left, right),
     }

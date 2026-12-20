@@ -51,7 +51,7 @@ RUNS = [
 # The JSON report of this pair is about twenty kilobytes, which is not a page a
 # person reads. The demo prints its first lines and says how many it did not
 # print, and both numbers come from the run itself.
-JSON_RUN = ["--format", "json", "--materiality"]
+JSON_RUN = ["--format", "json"]
 JSON_LINES = 30
 
 INTRO = """# One command demo
@@ -139,12 +139,7 @@ def build() -> str:
         "report to the decision behind it without running anything else. The fourth is the\n"
         "same reconciliation as JSON, which is what a script reads: the summary carries the\n"
         "exit code and the reason counts, and every finding and decision is an object with\n"
-        "its own id. The JSON run also passes --materiality, which is off by\n"
-        "default so that the report a reader already parses does not change shape:\n"
-        "the `materiality` object lists one entry per reason code, how many findings\n"
-        "carry it, and for the codes that carry money the total of their absolute\n"
-        "amounts, so a reader sees at a glance which kind of difference is worth the\n"
-        "most. The same block is printed in the text report when the flag is given.\n"
+        "its own id.\n"
     )
     return "\n".join(parts)
 

@@ -178,7 +178,7 @@ chosen pairing:
 ```
 
 ```
-python3 -m ledgerdiff --format json left.csv right.csv   # exit 1, first 30 of 368 lines
+python3 -m ledgerdiff --format json left.csv right.csv   # exit 1, first 30 of 339 lines
 ```
 
 ```
@@ -202,17 +202,17 @@ python3 -m ledgerdiff --format json left.csv right.csv   # exit 1, first 30 of 3
     "account_column": "",
     "mode": "whole file"
   },
-  "materiality": {
-    "codes": [
-      {
-        "code": "amount_outside_tolerance",
-        "severity": "difference",
-        "count": 1,
-        "total": "0.05",
-        "not_summed": 0
+  "files": {
+    "a": {
+      "path": "left.csv",
+      "rows": 5,
+      "delimiter": ",",
+      "encoding": "utf-8",
+      "number_format": {
+        "decimal_separator": ".",
+        "thousands_separator": null
       },
-      {
-... 338 more line(s) of the same report
+... 309 more line(s) of the same report
 ```
 
 The first run exits 1 because the two ledgers differ, which is the answer to the
@@ -224,10 +224,5 @@ the group, its id and the rows it holds, so a reader can go from a line of the
 report to the decision behind it without running anything else. The fourth is the
 same reconciliation as JSON, which is what a script reads: the summary carries the
 exit code and the reason counts, and every finding and decision is an object with
-its own id. The JSON run also passes --materiality, which is off by
-default so that the report a reader already parses does not change shape:
-the `materiality` object lists one entry per reason code, how many findings
-carry it, and for the codes that carry money the total of their absolute
-amounts, so a reader sees at a glance which kind of difference is worth the
-most. The same block is printed in the text report when the flag is given.
+its own id.
 
