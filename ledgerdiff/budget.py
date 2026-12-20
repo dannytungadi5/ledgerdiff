@@ -125,48 +125,101 @@ def count_rows(path: str, max_bytes: Optional[int] = None) -> int:
     return max(0, counted - 1)
 
 
-def _file_cells(path: str, max_bytes: Optional[int] = None) -> int:
-    """One file's cells: its header width times its data rows."""
+def _ledger_files(paths: Iterable[str]) -> Iterable[Path]:
+    """Every regular file a run was asked about, in the order it was asked.
 
-    rows = count_rows(path, max_bytes)
-    if rows <= 0:
-        return 0
-    try:
-        with open(path, "rb") as handle:
-            head = handle.readline(1 << 20)
-    except OSError:
-        return 0
-    text = head.decode("utf-8", "replace").rstrip("\r\n")
-    width = max(text.count(mark) for mark in (",", ";", "\t", "|")) + 1
-    return width * rows
-
-
-def count_cells(paths: Iterable[str], max_bytes: Optional[int] = None) -> int:
-    """The cells of every ledger file a run was asked about.
-
-    A directory is walked the way :func:`directory_files` walks it, over the same
-    files and with the same filter, so a directory run is measured on the files it
-    will actually read rather than on the directory entry, which has no header and
-    no rows. A file that cannot be opened contributes nothing, which is what the
-    byte and row counts do too.
+    One filter for the estimate: a path that is a file is measured; a directory
+    contributes its entries that are regular files and whose names do not start
+    with a dot; anything else contributes nothing. A device, a pipe or a socket
+    is therefore left out of the estimate even though the reader will refuse it a
+    moment later with its own message, because a stream that never ends has no
+    size to estimate.
     """
 
-    total_cells = 0
     for path in paths:
-        if Path(path).is_dir():
+        entry = Path(path)
+        if entry.is_dir():
             try:
-                entries = sorted(Path(path).iterdir())
+                entries = sorted(entry.iterdir())
             except OSError:
                 continue
             for child in entries:
                 if child.name.startswith(".") or not child.is_file():
                     continue
-                total_cells += _file_cells(str(child), max_bytes)
+                yield child
             continue
-        if not Path(path).is_file():
-            continue
-        total_cells += _file_cells(path, max_bytes)
-    return total_cells
+        if entry.is_file():
+            yield entry
+
+
+def _scan_file(path: Path, max_bytes: Optional[int] = None) -> Tuple[int, int, int]:
+    """One file in one pass: its bytes, its data rows and its cells."""
+
+    try:
+        info = path.stat()
+    except OSError:
+        return 0, 0, 0
+    size = info.st_size
+    if max_bytes is not None and size > max_bytes:
+        return 0, 0, 0
+    rows = 0
+    width = 1
+    seen_first = False
+    carry = b""
+    try:
+        with open(str(path), "rb") as handle:
+            while True:
+                block = handle.read(CHUNK)
+                if not block:
+                    break
+                data = carry + block
+                carry = b""
+                if data.endswith(b"\r"):
+                    data = data[:-1]
+                    carry = b"\r"
+                normalised = data.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+                parts = normalised.split(b"\n")
+                carry = parts.pop() + carry
+                for part in parts:
+                    if not seen_first:
+                        seen_first = True
+                        text = part.decode("utf-8", "replace").strip()
+                        width = max(text.count(mark) for mark in (",", ";", "\t", "|")) + 1
+                        continue
+                    if part.strip():
+                        rows += 1
+        if carry.strip():
+            if seen_first:
+                rows += 1
+    except OSError:
+        return 0, 0, 0
+    return size, max(0, rows), max(0, rows) * width
+
+
+def count_cells(paths: Iterable[str], max_bytes: Optional[int] = None) -> int:
+    """The cells of every ledger file a run was asked about.
+
+    A directory is walked by the same rule as the bytes and the rows, so a
+    directory run is measured on the files it will read rather than on the
+    directory entry, which has no header and no rows. A file's cells are its
+    header width times its data rows, both from one pass over the file.
+    """
+
+    return sum(_scan_file(path, max_bytes)[2] for path in _ledger_files(paths))
+
+
+def measure_with_cells(
+    paths: Iterable[str], max_bytes: Optional[int] = None
+) -> Tuple[int, int, int]:
+    """The bytes, rows and cells of every ledger file, one pass per file."""
+
+    total_bytes = total_rows = total_cells = 0
+    for path in _ledger_files(paths):
+        size, rows, cells = _scan_file(path, max_bytes)
+        total_bytes += size
+        total_rows += rows
+        total_cells += cells
+    return total_bytes, total_rows, total_cells
 
 
 def measure(
@@ -255,9 +308,15 @@ def available_bytes() -> Optional[int]:
 
 
 def _size(count: int) -> str:
+    """A byte count in the unit that keeps it readable and re-addable."""
+
     if count >= GIB:
         return "%.1f GiB" % (count / GIB)
-    return "%.0f MiB" % (count / MIB)
+    if count >= MIB:
+        return "%.2f MiB" % (count / MIB)
+    if count >= 1024:
+        return "%.2f KiB" % (count / 1024)
+    return "%d B" % count
 
 
 def check(
@@ -287,18 +346,25 @@ def check(
     else:
         per_row, per_byte = WHOLE_FILE_BYTES_PER_ROW, WHOLE_FILE_PER_BYTE
         per_cell = WHOLE_FILE_CELL_BYTES
+    rows_term = per_row * max(total_rows, 0)
+    bytes_term = int(per_byte * max(total_bytes, 0))
+    cells_term = per_cell * max(total_cells, 0)
     return (
-        "this pair is %s over %d row(s) and %d cell(s); at the measured cost of "
-        "%d bytes per row, %.2f times the bytes and %d bytes per cell, the run needs "
-        "about %s of memory and %s is free here. Free some memory, compare a smaller "
-        "pair, or pass --ignore-memory-guard to run it anyway"
+        "this pair is %s over %d row(s) and %d cell(s). The estimate is the %s floor, "
+        "plus %d bytes per row for %s, plus %.2f times the bytes for %s, plus %d bytes "
+        "per cell for %s: %s in all, against %s free here. Free some memory, compare a "
+        "smaller pair, or pass --ignore-memory-guard to run it anyway"
         % (
             _size(total_bytes),
             total_rows,
             total_cells,
+            _size(FLOOR_BYTES),
             per_row,
+            _size(rows_term),
             per_byte,
+            _size(bytes_term),
             per_cell,
+            _size(cells_term),
             _size(estimate),
             _size(available),
         )
