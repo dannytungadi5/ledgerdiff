@@ -161,6 +161,18 @@ def _check_evidence_matches_tree(ran: int, passed: int, failed: int, skipped: in
     )
     if head.returncode != 0:
         return False, "this checkout has no git history, so the recorded commit cannot be checked"
+    shallow = subprocess.run(
+        ["git", "rev-parse", "--is-shallow-repository"],
+        cwd=str(ROOT),
+        capture_output=True,
+        text=True,
+    )
+    if shallow.stdout.strip() == "true":
+        return (
+            False,
+            "this checkout is shallow, so the recorded commit %s cannot be proved to be in its history; "
+            "fetch the full history (fetch-depth: 0) to run this check" % recorded_commit[:12],
+        )
     ancestry = subprocess.run(
         ["git", "merge-base", "--is-ancestor", recorded_commit, "HEAD"],
         cwd=str(ROOT),
