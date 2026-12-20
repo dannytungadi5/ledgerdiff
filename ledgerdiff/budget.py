@@ -50,47 +50,77 @@ AVAILABLE_ENV = "LEDGERDIFF_AVAILABLE_BYTES"
 CHUNK = 1024 * 1024
 
 
-def count_rows(path: str) -> int:
-    """Count the lines of one file without parsing them.
+def count_rows(path: str, max_bytes: Optional[int] = None) -> int:
+    """Count the data rows of one file without parsing them.
 
-    A line break inside a quoted field counts as a row here, which can only
-    make the estimate larger, and a file that does not end in a line break
-    still counts its last line.
+    The count follows the same lines the reader does: a line break is ``\r\n``,
+    ``\r`` or ``\n``, and a line that holds nothing but spaces is skipped, because
+    the reader skips it too. The header is not a data row, so it is not counted.
+    A line break inside a quoted field counts as a row here, which can only make
+    the estimate larger.
+
+    Only a regular file is read. A device, a pipe or a socket is left alone: the
+    reader refuses it a moment later with its own message, and counting it here
+    would block on a stream that never ends.
     """
 
-    count = 0
-    last = b""
+    try:
+        info = Path(path).stat()
+    except OSError:
+        return 0
+    if not Path(path).is_file():
+        return 0
+    if max_bytes is not None and info.st_size > max_bytes:
+        return 0
+
+    counted = 0
+    carry = b""
     try:
         with open(path, "rb") as handle:
             while True:
                 block = handle.read(CHUNK)
                 if not block:
                     break
-                count += block.count(b"\n")
-                last = block[-1:]
+                data = carry + block
+                carry = b""
+                if data.endswith(b"\r"):
+                    data = data[:-1]
+                    carry = b"\r"
+                normalised = data.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+                parts = normalised.split(b"\n")
+                carry = parts.pop() + carry
+                for part in parts:
+                    if part.strip():
+                        counted += 1
     except OSError:
         return 0
-    if last and last != b"\n":
-        count += 1
-    return count
+    if carry.strip():
+        counted += 1
+    return max(0, counted - 1)
 
 
-def measure(paths: Iterable[str]) -> Tuple[int, int]:
-    """The bytes and the lines of every file a run was asked about."""
+def measure(
+    paths: Iterable[str], max_bytes: Optional[int] = None
+) -> Tuple[int, int]:
+    """The bytes and the rows of every file a run was asked about."""
 
     total_bytes = 0
     total_rows = 0
     for path in paths:
+        if not Path(path).is_file():
+            continue
         try:
             total_bytes += Path(path).stat().st_size
         except OSError:
             continue
-        total_rows += count_rows(path)
+        total_rows += count_rows(path, max_bytes)
     return total_bytes, total_rows
 
 
-def directory_files(paths: Iterable[str]) -> Tuple[int, int]:
-    """The bytes and lines of every ledger file inside the given directories."""
+def directory_files(
+    paths: Iterable[str], max_bytes: Optional[int] = None
+) -> Tuple[int, int]:
+    """The bytes and rows of every ledger file inside the given directories."""
 
     total_bytes = 0
     total_rows = 0
@@ -106,7 +136,7 @@ def directory_files(paths: Iterable[str]) -> Tuple[int, int]:
                 total_bytes += child.stat().st_size
             except OSError:
                 continue
-            total_rows += count_rows(str(child))
+            total_rows += count_rows(str(child), max_bytes)
     return total_bytes, total_rows
 
 

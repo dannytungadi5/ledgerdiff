@@ -540,6 +540,7 @@ def match(
         empty_a = sum(1 for record in clean_left if record.account is None)
         empty_b = sum(1 for record in clean_right if record.account is None)
         if empty_a or empty_b:
+            stats["empty_account"] += 1
             result.findings.append(
                 Finding(
                     code="empty_account",
