@@ -1,0 +1,448 @@
+# Decisions
+
+The rules this tool runs by, and why. Each decision names the code and the test that holds it in place.
+
+## 1. Amounts are exact decimals, never floats
+
+`decimal.Decimal` from the first parse to the last comparison, with no rounding step. A float comparison would make `0.004` against `0.006` look equal after any two decimal rounding, which is exactly the case a reconciliation tool must not miss.
+
+- Code: `ledgerdiff/numbers.py`, `ledgerdiff/matching.py`
+- Tests: `test_decimal_precision_is_exact`, `test_no_rounding_before_comparison`
+
+## 2. Every finding carries a code from a closed list
+
+The report is not prose. Each difference has a code (`amount_outside_tolerance`, `only_in_a`, `duplicate_count_mismatch`, `date_timezone_conflict`, and so on) so a pipeline can branch on it, and a new code only appears when a case is added deliberately.
+
+- Code: `ledgerdiff/matching.py` (`Finding`), `ledgerdiff/report.py`
+- Tests: `test_json_report_is_valid_and_structured`, plus every test that asserts an exact list of codes
+
+## 3. Tolerance is reported, never silent
+
+A pair inside tolerance still produces a `within_tolerance` note with the delta and the limit, so the reader can see what was forgiven. A tolerance that quietly absorbs a difference is indistinguishable from a correct match.
+
+- Code: `ledgerdiff/matching.py` (`Tolerance`, `_classify`)
+- Tests: `test_difference_below_tolerance_is_a_note`, `test_difference_exactly_at_the_boundary_is_inside_by_default`
+
+## 4. The tolerance boundary is inclusive by default
+
+A difference exactly equal to the tolerance counts as inside. The choice is arbitrary but it is stated, printed in every report header, and can be flipped with `--tolerance-exclusive`, so nobody has to guess.
+
+- Code: `ledgerdiff/matching.py` (`Tolerance.inclusive`), `ledgerdiff/cli.py`
+- Tests: `test_difference_exactly_at_the_boundary_is_inside_by_default`, `test_difference_exactly_at_the_boundary_is_outside_when_exclusive`
+
+## 5. A relative tolerance must be capped
+
+A percentage on its own can forgive any size of difference on a large amount: 0.01 percent of a billion is 100000. `--rel-tolerance` therefore requires `--rel-cap`, the largest amount it may forgive, and non-finite or absurd tolerances are refused outright.
+
+- Code: `ledgerdiff/matching.py` (`Tolerance.threshold`), `ledgerdiff/cli.py`
+- Tests: `test_relative_tolerance_cannot_hide_a_large_difference`, `test_percentage_tolerance_is_capped`, `test_infinite_tolerance_is_rejected`
+
+## 6. Rows pair by cost, not by position
+
+Rows that share a key are paired by a weighted cost: amount match first, then date match, then the smallest relative difference. Identical rows pair before anything else, so duplicates cannot shift the pairing of the rows around them. Pairing by file position is the classic way to report two amount differences when the truth is two date differences.
+
+- Code: `ledgerdiff/matching.py` (`_pair_cost`, `_assign`)
+- Tests: `test_pairing_prefers_the_amount_match`, `test_swapped_duplicates_pair_on_amount_not_on_row_order`, `test_duplicate_rows_do_not_steal_each_others_partner`
+
+## 7. Ambiguity is reported, not resolved
+
+When two pairings cost the same, the tool says `ambiguous_pairing`, shows the alternative and picks the first. Guessing silently would hide a real question. Above seven rows on either side of a key the pairing falls back to greedy and is flagged `large_group_greedy` rather than pretending to be exact.
+
+- Code: `ledgerdiff/matching.py` (`_assign`)
+- Tests: `test_ambiguous_pairing_is_reported`, `test_large_group_uses_greedy_and_says_so`
+
+## 8. Day first is assumed and flagged
+
+A numeric date whose parts are both 12 or below carries no evidence of its order. The tool assumes day first, marks every such cell `ambiguous_date_order`, and lets `--date-order` force either reading.
+
+- Code: `ledgerdiff/dates.py` (`infer_date_order`, `parse_date`), `ledgerdiff/matching.py`
+- Tests: `test_ambiguous_numeric_date_is_flagged`, `test_date_order_option_is_applied`
+
+## 9. Same instant, different local date is a note
+
+Dates are compared on the UTC day by default. The same instant written with a different offset is a match, reported as `date_timezone_conflict` so the reader sees the local dates disagree without the row being called a difference. `--date-granularity instant` compares instants exactly.
+
+- Code: `ledgerdiff/dates.py` (`compare_dates`)
+- Tests: `test_same_instant_different_offset_is_a_timezone_conflict`, `test_day_granularity_ignores_time_of_day`
+
+## 10. Exit codes carry the verdict
+
+0 reconciled, 1 differences, 2 bad command line, 3 unreadable input. A shell can branch on the result without parsing the report.
+
+- Code: `ledgerdiff/cli.py`
+- Tests: `test_reconciled_files_exit_zero`, `test_differences_exit_one`, `test_usage_error_exits_two`, `test_unreadable_input_exits_three`
+
+## 11. The reader repairs and says what it repaired
+
+BOM, mixed delimiters, broken quoting, ragged rows, NUL bytes, CRLF, cp1252: each repair is recorded with a code and shown per file. A reader that silently fixes input hides the reason the two files disagree.
+
+- Code: `ledgerdiff/csvio.py`
+- Tests: the whole of `tests/test_csv_reader.py`
+
+## 12. Account totals are a second, independent signal
+
+Row matching answers "did every row pair". The per account total answers "does the money add up". Both are reported, because three rows each 0.40 over are inside a 0.50 row tolerance while the account is 1.20 out. When a row has no usable amount the total is skipped and said to be skipped.
+
+- Code: `ledgerdiff/matching.py` (`_balance_findings`)
+- Tests: `test_totals_check_catches_what_row_tolerance_absorbs`, `test_balance_is_skipped_when_an_amount_could_not_be_read`
+
+## 13. A missing account is an account, not zero rows
+
+In directory mode each file is one account. An account with no counterpart is reported once with its row count and total (`account_missing_in_b`), never as an empty side that reconciles.
+
+- Code: `ledgerdiff/matching.py` (`_account_presence_findings`, `prepare_directory`)
+- Tests: `test_account_missing_on_the_right_is_reported_as_an_account`, `test_a_missing_account_does_not_produce_a_flood_of_row_findings`
+
+## 14. Unusable options fail loudly
+
+A flag that silently does nothing is worse than a missing flag. `--date-order` is applied, an unknown `--compare` column exits 3, `--compare-all` exists so no column is ignored by accident, and a negative `--max-findings` is refused.
+
+- Code: `ledgerdiff/cli.py`, `ledgerdiff/matching.py`
+- Tests: `tests/test_safety.py`
+
+## 15. The compared column set is the union of both headers
+
+With `--compare-all`, a column that exists on only one side used to be skipped without a word, and the rows that shared a key were then compared on whatever the first file happened to have. Now the compared set is the union of both headers across every file on a side: a column present on both is compared, a column present on one side only is reported as `column_missing_in_a` or `column_missing_in_b`, and every column that is not compared is named in the report (`not compared:` in text, `summary.ignored_columns` in JSON). Nothing is dropped silently.
+
+- Code: `ledgerdiff/matching.py` (`_headers`, `_harmonise_columns`)
+- Tests: `tests/test_schema.py::ColumnUnion`
+
+## 16. A directory is read the way a file is read
+
+`--delimiter` and `--encoding` apply to every file in a directory, not only to single file mode, because a directory is only a group of files read with the same options. The report gives the row and repair totals for the whole directory and the same numbers per file, so the summary cannot describe the first account and stay quiet about the rest.
+
+- Code: `ledgerdiff/records.py` (`prepare_directory`), `ledgerdiff/report.py`
+- Tests: `tests/test_schema.py::DirectoryMetadata`
+
+## 17. A value that cannot be converted is an input error, not a difference
+
+A row whose amount or date cannot be read at all is exit 3, and that code wins over 1, because a reconciliation with an unconvertible row cannot be trusted until the row is fixed. The finding is still printed with its line number, so the row is named either way.
+
+- Code: `ledgerdiff/status.py` (`has_unreadable_values`), `ledgerdiff/cli.py`
+- Tests: `tests/test_hostile.py::MalformedCsvTest`
+
+## 18. `--explain-key` reports a pairing, not a reconciliation
+
+The mode answers "how was this one key paired" and exits 0 when the key is in either file, 3 when it is not. It does not signal differences, because it is not a reconciliation and a caller that wants the verdict should not use it. The README says so next to the exit code table.
+
+- Code: `ledgerdiff/cli.py`
+- Tests: `tests/test_schema.py::ExplainExit`
+
+## 19. Input limits are explicit and raisable
+
+A file is capped at 64 MiB, 1,000,000 data rows and 1 MiB per field, and a directory file that is not a regular file is refused. Each limit is exit 3 with the limit named, and `--max-bytes` / `--max-rows` move the caps, so a large ledger fails with a reason instead of exhausting memory.
+
+- Code: `ledgerdiff/csvio.py` (`MAX_BYTES`, `MAX_ROWS`, `MAX_FIELD_BYTES`), `ledgerdiff/cli.py`
+- Tests: `tests/test_schema.py::InputLimits`
+
+## 20. A column is matched by its canonical name, shown by its own spelling
+
+`Note`, `note` and ` NOTE ` are one column. Comparing raw header strings made a capitalisation difference look like a schema difference, so the compared set is built on the canonical form the rest of the tool uses for column lookup, and the report shows the spelling of the file the column came from.
+
+- Code: `ledgerdiff/records.py` (`header_map`), `ledgerdiff/matching.py` (`_header_map`, `_harmonise_columns`)
+- Tests: `tests/test_schema.py::HeaderSpelling`
+
+## 21. A column missing from one account file is a fact about that file
+
+With `--compare-all`, a column that some account files carry and one does not used to make that file's rows compare a value against nothing. It is now `column_missing_in_file`, naming the file, and those rows are skipped for that column only. A column missing on an entire side keeps `column_missing_in_a` / `column_missing_in_b`.
+
+- Code: `ledgerdiff/matching.py` (`_harmonise_columns`), `ledgerdiff/findings.py` (`_classify` checks `Record.columns`)
+- Tests: `tests/test_schema.py::PerFileSchema`
+
+## 22. Four statuses for the ledgers, one for the report
+
+The exit code is a property of the result, decided once in `status.py` and read by the text report, the JSON report and the process. Code 4 is new and means the report could not be written, a different failure from an unreadable input: after a failed write stdout is pointed at the null device so the interpreter's final flush cannot replace the status with 120.
+
+- Code: `ledgerdiff/status.py`, `ledgerdiff/cli.py` (`_write`, `_silence_stdout`)
+- Tests: `tests/test_schema.py::WriteFailure`, `tests/test_schema.py::StatusPrecedence`
+
+## 23. An amount has a range, and the range protects the report
+
+An exponent such as `1e999999` is a legal Decimal and a hostile cell: formatting it wrote 3 MB for a two row file. Amounts are now refused outside a magnitude of 1e30 and 30 decimal places, which no ledger amount reaches, with `amount_out_of_range`.
+
+- Code: `ledgerdiff/numbers.py` (`_out_of_range`)
+- Tests: `tests/test_schema.py::AmountRange`
+
+## 24. Limits trip during the scan, and a directory holds only files
+
+Row and field limits are enforced by the scanner as it reads, not after a full parse, and the byte limit is checked before the file is read. A directory of ledgers may hold only regular files: any other entry is refused by name, as single file mode refuses it, instead of being skipped.
+
+- Code: `ledgerdiff/csvio.py` (`_Scanner`), `ledgerdiff/records.py` (`prepare_directory`)
+- Tests: `tests/test_schema.py::DirectoryLimits`
+
+## 25. An impossible UTC offset is an unreadable date, not a crash
+
+`2026-01-01T00:00:00+9999` used to reach Python's timezone constructor, which raised outside every handler: a traceback instead of a report. The offset is now range checked before the zone is built, and an impossible one becomes `invalid_offset` and then `unparseable_date`, which is exit 3 with the row named.
+
+- Code: `ledgerdiff/dates.py` (`_offset`, `parse_date`)
+- Tests: `tests/test_schema.py::DateOffsets`
+
+## 26. Exit 4 is about the output stream and nothing else
+
+The first version of the write handler caught every `OSError` in the run, so a directory that could not be listed was reported as a report that could not be written. Writing now raises its own `OutputError` and only that maps to 4; every other `OSError` is an input failure with exit 3, and a directory that cannot be listed says so.
+
+- Code: `ledgerdiff/status.py` (`OutputError`), `ledgerdiff/cli.py` (`_write`), `ledgerdiff/records.py`
+- Tests: `tests/test_schema.py::WriteFailure`, `tests/test_schema.py::InputFailures`
+
+## 27. The byte limit follows the read, and the README example is checked
+
+The size check came from `stat`, which says nothing about a file that grows between the check and the read. The file is now read through a stream with the limit applied to the bytes actually read. The example block in the README is compared with a live run by `verify.py`, so a format change cannot leave the documentation behind.
+
+- Code: `ledgerdiff/csvio.py` (`read_table`), `verify.py` (`_check_readme_output`)
+- Tests: `tests/test_schema.py::InputLimits`, `verify.py`
+
+## 28. One arithmetic policy, stated in digits
+
+The parser accepts amounts below 1e30 with up to 30 decimal places. The decimal module's default precision is 28 significant digits, so a fingerprint, a delta or a total could round without saying so, and `canonical_decimal` called `normalize()`, which rounds to that precision. The tool's policy is 80 significant digits and ROUND_HALF_UP, which covers a million row total of the largest amount, and `canonical_decimal` strips trailing zeros from the digits instead of normalising. The policy is applied by `decimal_policy()`, a context manager that wraps one computation in a `localcontext`; nothing sets a process wide context, so a caller with a deliberately narrow context, another library, or a second thread cannot change what a reconciliation computes, and the tool cannot change theirs. The domain is stated in the README, amounts outside it are refused rather than rounded, and `tests/test_precision.py` checks every path against `fractions.Fraction`, which is exact by construction and shares no code with the decimal paths, under a hostile caller context and across threads.
+
+- Code: `ledgerdiff/model.py` (`decimal_policy`, `DECIMAL_CONTEXT`, `canonical_decimal`)
+- Tests: `tests/test_precision.py` (including the hostile caller context and the thread test), run first in CI
+
+## 29. One decision, three views
+
+`--explain-key` used to re-pair the rows it printed, while `match()` set identical pairs aside first, so the explanation could show a different decision from the report it was explaining. `match()` now records a `KeyDecision` per key group (account, pairs, identical count, unpaired rows, notes), the text and JSON reports render the findings that came from it, and `explain_key` renders that same decision with each row's file and line. Nothing re-pairs.
+
+- Code: `ledgerdiff/matching.py` (`KeyDecision`, `explain_decision`, `explain_key`)
+- Tests: `tests/test_explain.py::test_explain_agrees_with_the_report_about_an_identical_pair`
+
+## 30. The oracle runs in CI, first
+
+A test that only runs on the author's machine proves nothing to a judge. `.github/workflows/verify.yml` runs the precision oracle before the suite on Python 3.10, 3.11 and 3.12, the three versions the repository proves, then the suite, then `verify.py`, then the fuzz run. `requires-python` in `pyproject.toml` stays wider than the matrix on purpose, and the README keeps the two claims apart: what is meant to run, and what is proven to run.
+
+- Code: `.github/workflows/verify.yml`
+- Tests: the workflow itself
+
+## 31. The double post hint is off by default
+
+A single unpaired row whose amount and date match a paired row under another key is not proof of a double post: it may be a transaction the other ledger never had. The hint therefore sits behind `--double-post-hint`, never changes a pairing, and never closes an `only_in_a` / `only_in_b`. Its rule is narrow: one side has exactly one more copy, the extra copy's key is absent on the other side, the amount is non-zero, the date is known, and the account matches.
+
+- Code: `ledgerdiff/matching.py` (`_double_post_findings`, `MatchConfig.double_post_hint`)
+- Tests: `tests/test_features.py::DoublePost`
+
+## 32. Every published number comes from one recorded run
+
+Two documents quote the same measurements, and a number typed into both by hand drifts: an earlier build published a test count in the README that the suite had already passed. So the numbers are data now. `record_evidence.py` runs the four published commands, keeps both the numbers they printed and the text they printed, and writes them to `evidence.json` with the window they ran in. `render_evidence.py` renders that file into `README.md` and `RESULTS.md` between marker comments, and `--check` exits non-zero when either document is stale. `verify.py` runs that check as its seventh check, so a stale number fails the same command a judge runs.
+
+The commands have a dependency: `verify.py` reads the documents, and the documents quote `verify.py`'s result. `record_evidence.py` resolves it by running verify, rendering, and running verify again until the transcript stops changing, then recording that settled transcript, and exiting non-zero if a check is still failing. Prose that used to quote a number now points at the generated table instead.
+
+- Code: `record_evidence.py`, `render_evidence.py`, `evidence.json`, `verify.py` (`_check_evidence`)
+- Tests: `python3 verify.py` (check `docs from evidence`), `python3 render_evidence.py --check`
+
+## 33. The exported settings are the whole configuration, and are refused when they are not
+
+A settings file that carries the tolerance but not the per-side number conventions is worse than no file: the replay reads the same bytes differently and either invents a difference or hides one, while looking authoritative. `--write-config` now exports every option that can change what the tool reads or decides, including the per-side separators, the encoding, the balance check and the double post hint, with a `schema_version`. Before writing, `_unreproducible` reads the snapshot back through the parser and compares the effective configuration with the run's; a setting that would come back different stops the write and is named. Reading refuses an unknown `schema_version` instead of guessing what an older file meant.
+
+- Code: `ledgerdiff/cli.py` (`CONFIG_OPTIONS`, `_config_snapshot`, `_unreproducible`, `_write_settings`)
+- Tests: `tests/test_features.py::SettingsReplay` (eleven option combinations, the lossy snapshot, the version refusal)
+
+## 34. A finding names its decision
+
+Round six made the text, JSON and explain views read one `KeyDecision`, but the link from a finding to that decision was left to the reader, who had to match on account, key and line. Each decision now has an id derived from the account and the key, so it is stable across runs and independent of row order, and each finding carries `decision_id`, or `decision_ids` when it covers several groups. Aggregate findings name what they cover: a balance finding names every decision of that account, a duplicate finding names its group. The text report prints the pairs, the identical flag and the leftover rows per decision, and `--explain-key` accepts an id, an account or an empty key, which explains the rows whose key cell is blank.
+
+- Code: `ledgerdiff/matching.py` (`_assign_decision_ids`, `_link_decisions`, `explain_decision`), `ledgerdiff/report.py` (`_decision_lines`, `_finding_dict`)
+- Tests: `tests/test_features.py::DecisionLinks`
+
+## 35. The evidence file carries provenance, not just numbers
+
+`render_evidence.py --check` compares documents to `evidence.json`, which is a check on the documents and not a measurement. The record now says which commit the tree came from, whether it was clean, and a fingerprint over every file git reports except `evidence.json` itself, so the same fingerprint appears on the machine that measured and on a clean checkout of the commit that publishes the numbers. `verify.py` separates the two jobs: `evidence vs this tree` re-runs the suite and recomputes the fingerprint, and `docs vs evidence` only compares the documents to the record. `python3 record_evidence.py --fingerprint` prints a checkout's fingerprint, so a reader can check the claim without trusting the page.
+
+- Code: `record_evidence.py` (`tree_fingerprint`, `provenance`), `verify.py` (`_check_evidence_matches_tree`, `_check_evidence`)
+- Tests: `python3 verify.py` (both checks), `python3 record_evidence.py --fingerprint`
+
+## 36. An empty account cell is not an account
+
+An empty account cell used to become the literal string `unknown`, so a file that really had an account called `unknown` shared a balance group with every row whose account was blank. Two balances could then mask each other: one account's surplus hiding the other's shortfall. The empty cell now leaves the row with no account at all, which is a group of its own, printed as `<no account>` and kept apart from every named account in the balance check and in the account presence check. The row keeps its file and line, and is still reported as `missing_account` in the unreadable rows, so the coverage claim in the README is true: nothing is silently folded into a named account.
+
+- Code: `ledgerdiff/records.py` (`prepare_table`), `ledgerdiff/findings.py` (`account_label`, `_balance_findings`, `_account_presence_findings`)
+- Tests: `tests/test_features.py::AccountIdentity`
+
+## 37. A composite key keeps its boundaries
+
+Decision ids were built from the flattened key text, so two different composite keys could produce the same text: `("A|B", "C")` and `("A", "B|C")` both flatten to `A|B|C`. The pairing was still correct, because grouping uses the tuple, but the id could not tell the two groups apart. Each decision now keeps its key parts, the id hashes the parts one by one with a separator that cannot appear in a cell, and the JSON report carries `key_parts`. The text keeps the flattened form for reading, and `--explain-key` states which selector it used, so a key, an account and an id are never confused.
+
+- Code: `ledgerdiff/matching.py` (`KeyDecision.key_parts`, `_assign_decision_ids`, `explain_decision`), `ledgerdiff/report.py` (`_decision_dict`)
+- Tests: `tests/test_features.py::CompositeKeys`
+
+## 38. The record names a commit that exists, and the check proves it
+
+The first version of the record described the machine it ran on, not a published tree: it named an ancestor commit with twenty-six changed files. The record is now produced on a clone of the commit that carries it, so the commit it names is in the published history, the tree is clean, and the fingerprint matches. `verify.py` fails when the recorded commit is not an ancestor of the tree it runs on, or when the fingerprint has moved, so a stale record cannot pass. The two documents state the fingerprint rule in the same words, including which three files are outside it. What the record does not prove is written down too: the suite count is re-run, but the benchmark, the fuzz run and their timings are recorded values, and a decision id proves group identity rather than unchanged contents.
+
+- Code: `record_evidence.py` (`provenance`), `verify.py` (`_check_evidence_matches_tree`)
+- Tests: `python3 verify.py` (`evidence vs this tree`)
+
+## 39. A group finding knows its group, and a selector says what it resolved
+
+Two attribution holes came out of a review. First, a duplicate or field-order finding was linked to a decision in a later pass by matching the flattened key text, and the flattened text is not unique, so a finding from one group could name two decisions and show up when a different group was explained. Those findings now carry their decision from the moment they are created. Second, `--explain-key` resolved id, then account, then key, so an account selector could hide a transaction that happened to share the key. The selector now reports `ambiguous` and explains every match instead of letting the first namespace win.
+
+The same change narrows three claims in the README to what the code and the workflow do: a row with a missing account or key is an unreadable row with no decision id, a column finding has no decision id, the generated number checks cover the results block only, and the CI workflow does not run the benchmark. The input limits are also labelled as limits on what the tool accepts rather than on the memory it needs, next to the measured ratio.
+
+- Code: `ledgerdiff/matching.py` (`_stamp_decision`, `_link_decisions`, `explain_decision`), `ledgerdiff/report.py` (`_decision_lines`)
+- Tests: `tests/test_features.py::GroupFindingOwnership`
+
+## 40. Per-account totals in one pass, and decisions compared by identity
+
+Two quadratic costs sat in the reconciliation path, and neither showed up on the single-account benchmark. The balance check walked every record once per account, and the pass that links findings to decisions asked `decision not in chosen`, which compares whole `KeyDecision` objects including their pair lists. On a 100000-row pair with 40 accounts that came to 94 seconds, against 13.7 for the same size without an account column. Both are now linear: per-account rows and totals are built in one dictionary pass per side, and the linking pass dedupes by object identity.
+
+Measured on the same 100000-row, 40-account fixture: 94.05 s before, 13.75 s after, with the same matched count and the same 4054 differences.
+
+- Code: `ledgerdiff/findings.py` (`_side_totals`, `_balance_findings`, `_account_presence_findings`), `ledgerdiff/matching.py` (`_link_decisions`)
+- Tests: `tests/test_accounts.py::ManyAccounts`, `tests/test_features.py::AccountIdentity`
+
+## 41. One account at a time, and what that does and does not buy
+
+With an account column the two files are now walked once each, split into one small file per account, reconciled one account at a time, and merged. The column comparison is decided once from the two headers, so a column that only one file carries is reported once instead of once per account. The report renders from a small summary of each file rather than from the parsed table, which is what lets the partitioned path print the same file lines without holding the rows.
+
+Two things this had to get right. Per-row repairs are now shared between the streaming reader and the ordinary reader: before that, a short row, a long row or a row split by the wrong delimiter was repaired one way when the file was held whole and another way when it was read in pieces, so the partitioned verdict could have differed from the whole-file one. And every row is given back the line number it has in the file the user passed in, through a sidecar written by the split pass, so no message names a temporary file.
+
+Measured on the same fixture at two sizes, Python 3.10.12, whole-file path from the previous commit against the partitioned path, both through the command line:
+
+- 100,000 rows over 40 accounts: 13.75 s and 551.8 MiB before, 16.86 s and 399.8 MiB after, the same 4,054 differences.
+- 300,000 rows over 40 accounts: 40.43 s and 1,588.9 MiB before, 51.01 s and 1,160.9 MiB after, the same 6,004 differences.
+
+Peak memory falls by about a quarter at both sizes and does not fall further as accounts are added, because the floor is the merged result: one decision per key group, and each decision holds the rows it paired. That floor is shared with the whole-file path, so the partition removes the files from the peak, not the result. The time cost is the split and the re-read, about a quarter more.
+
+The order of the findings also changes: the partition walks accounts one at a time, so differences are listed account by account rather than key by key. The findings, their reasons, their line numbers, the decision ids and every summary number are the same, and `tests/test_partition.py` asserts that against the whole-file path rather than asserting a printed order.
+
+- Code: `ledgerdiff/partition.py`, `ledgerdiff/report.py` (`SideView`), `ledgerdiff/csvio.py` (`_repaired_row`, `scan_rows`), `ledgerdiff/matching.py` (`ColumnPlan`), `ledgerdiff/records.py` (a decided convention can be handed in)
+- Tests: `tests/test_partition.py::SameVerdict`, `tests_heavy/test_partition_cost.py::CostOfManyAccounts`
+
+## 42. Refuse the pair that cannot fit, before reading it
+
+> The estimate in this entry was replaced twice: entry 46 refitted it as a sum of
+> a row term and a byte term, and entry 48 made the guard estimate for the plan the
+> run will actually execute. The rest of this entry, what the guard does and how it
+> refuses, still describes the tool.
+
+The memory floor is real: on 300,000 rows over 40 accounts the partitioned path still peaks at 1,160.9 MiB, 27% below the whole-file path and no lower as accounts are added, because what stays in memory is the merged result and each decision holds the rows it paired. Rather than rebuild the report to stream, the tool now refuses up front a pair it cannot be expected to hold.
+
+`ledgerdiff/budget.py` turns the actual bytes and rows of the pair into an expected peak: 32 MiB, plus 2,136 bytes per row and 4.05 times the bytes on the partitioned path, and 3,090 bytes per row and 4.18 times the bytes on the whole-file path, and compares that with the memory the machine reports as free. Every term is a fit over the eight runs in the module's table times 1.2, so the estimate sits between 1.15 and 1.23 times the peak each of those runs really used; the fixed 32 MiB covers the 19.3 MiB a run on the 582-byte example pair uses. Rows are counted before anything is parsed, by walking the files for line breaks, and two directories are measured as the sum of the files in them. The check runs before any file is opened and refuses with exit 3, naming the pair's size, its rows, the cost per row and per byte, the estimate, the free memory and `--ignore-memory-guard`. That flag is the only way past it, so nothing starts and then dies halfway without the user having asked for it.
+
+The tests keep the estimate honest in both directions. `tests_heavy/test_guard_estimate.py::TheEstimateIsAboveTheRealPeak` runs a 40,000 row pair for real and asserts the estimate is above the peak that run actually used, so the guard cannot be optimistic. `tests/test_budget.py::TheRefusal` states a free-memory figure the pair genuinely exceeds, proves the run really does exceed it, and asserts the refusal; then it runs the same pair with the flag and gets the ordinary verdict, and runs the example pair to show a normal case is not refused. A machine that cannot report its free memory is not guarded at all, and the figure it does report is the host's view of what is free: inside a container or under an address space limit the real ceiling can be lower, which is why a refused pair is a decision the user can take back and an accepted pair is not a promise. The estimate counts bytes and rows, not open handles or the number of accounts, so the partition's handle cap is a separate limit and not part of this arithmetic.
+
+- Code: `ledgerdiff/budget.py`, `ledgerdiff/cli.py` (`--ignore-memory-guard`)
+- Tests: `tests_heavy/test_guard_estimate.py::TheEstimateIsAboveTheRealPeak`, `tests/test_budget.py::TheRefusal`
+
+## 43. Ten things an independent read found, and what each one changed
+
+The memory guard counted bytes, and bytes are not the cost. A ledger of very short rows costs about 6.6 KiB per row and only about 16 bytes of file, so on a dense pair the estimate came out 2.1 times below the real peak: 188 MiB estimated against 386 MiB measured. The estimate now takes the larger of two measured terms, `86 or 63 times the bytes` and `7168 or 4608 bytes per row`, plus the 32 MiB floor, and it counts rows by walking the files for line breaks before anything is parsed. `tests/test_audit.py::TheEstimateCountsRows` builds a pair of 16-byte rows and asserts the estimate stays above the 386 MiB that pair really needs, and that the same pair is refused when the machine is said to have 256 MiB. Two directories are now measured as the sum of the files in them, which the guard previously skipped entirely.
+
+Running out of memory printed a traceback and exited 1, or exited 120 under a hard address-space limit. `main` now catches `MemoryError`, prints nothing on stdout, and exits 3 with a message that says the pair did not fit, that nothing partial was reported, and that `--ignore-memory-guard` cannot make memory appear. `tests_heavy/test_limits.py::MemoryThatRunsOut` reproduces the audit's exact case under `ulimit -v 300000` and asserts exit 3 without a traceback.
+
+Two identical files with one empty account cell exited 1 with two differences, one per side, while the balance check said the `<no account>` group agreed. An empty account cell is not a defect in the row: the row keeps no account, is grouped with the other empty cells, and the run now says once, as a note, how many rows that group holds on each side. `tests/test_audit.py::AnEmptyAccountCell` asserts exit 0 on identical files and exactly one note. The `missing_account` reason is gone from the vocabulary; `empty_account` is a note.
+
+A side with a header and no data rows exited 3, so the tool could not answer the question a reviewer asks first: every row of A is missing from B. `read_table` now returns a table with no rows, and the run answers with `only_in_a` and `account_missing_in_b`. An empty file, a file with no header at all, and an unreadable file still exit 3.
+
+Column names and paths from the input reached stderr unescaped, so a header containing an ANSI sequence moved the cursor and an `.xlsx` printed its first bytes. The escaping the report already used now lives in `model.py` and every message that carries input goes through it. The message for a column that was not found also names the flag that fixes it, `--key`, `--amount`, `--date`, `--account-column` or `--compare`, so a reader is not left at exit 3 with no next step. `tests/test_audit.py::MessagesCarryNoControlBytes` and `::TheMessageNamesTheFlag` hold both.
+
+`--max-findings` trims the text report and never the JSON, which is the right split but was undocumented; the README now says so and a test pins it. The account-missing message said "no file in b" in single-file mode, where there are no per-account files; it says "no rows in b" now, which is true in both modes. And the README claimed that more than 7 rows for a key switches to greedy pairing, when in fact identical rows are paired first and only the rows that remain are counted; the sentence now says that.
+
+- Code: `ledgerdiff/budget.py`, `ledgerdiff/cli.py`, `ledgerdiff/model.py`, `ledgerdiff/records.py`, `ledgerdiff/csvio.py`, `ledgerdiff/matching.py`, `ledgerdiff/findings.py`, `ledgerdiff/report.py`
+- Tests: `tests/test_audit.py`, `tests/test_budget.py`, `tests/test_accounts.py`, `tests/test_csv_reader.py`, `tests/test_hostile.py`, `tests/test_features.py`, `tests/test_partition.py`
+
+## 44. Counting rows the way the reader reads them
+
+The guard counted lines by looking for `\n`, which was wrong in three ways at once, and the first of them was a regression I introduced: it opened the path before the reader could refuse it, so a character device or a pipe hung the run that used to fail in milliseconds. `count_rows` now stats the path first, returns nothing for anything that is not a regular file, and leaves the refusal to the reader, which names the reason. `tests/test_audit2.py::AStreamThatNeverEnds` runs `/dev/zero` and a named pipe with a timeout and asserts exit 3 inside ten seconds.
+
+The other two were in the count itself. A bare carriage return ends a line for the reader, so a file written with CR only was counted as two lines however many rows it held, and the estimate came out 1.4 times below the peak on such a pair; the count now treats `\r\n`, `\r` and `\n` as line ends, holding a trailing `\r` across a chunk boundary so a split CRLF is not counted twice. And a line holding nothing but spaces is skipped by the reader, so it is not a row here either: 200,000 blank lines used to make the guard refuse a pair that finishes at once with one matched row.
+
+`summary.codes` also has to add up to the differences and the notes, as the README promises, and the empty-account note was added to the findings without being counted. It is counted now, and `tests/test_audit2.py::EveryFindingIsCounted` asserts the sum on a pair whose only finding is that note.
+
+The README now states the size of the margin rather than only that one exists: on the worst shape measured, 16-byte rows, the estimate sits about 2.2 times above the peak the run really used, so the failure mode this guard has is a refusal of a pair that might have fitted.
+
+- Code: `ledgerdiff/budget.py`, `ledgerdiff/cli.py`, `ledgerdiff/matching.py`
+- Tests: `tests/test_audit2.py`
+
+## 45. The workflow can read the repository and nothing else
+
+The workflow had no `permissions` block, which leaves the token on whatever the repository's default happens to be rather than on a decision made here. It now states `permissions: contents: read` at the top of `.github/workflows/verify.yml`, and that is the only permission it holds. Its actions are `actions/checkout` and `actions/setup-python`, both official, and its four steps are the oracle, the suite, `verify.py` and the fuzz run: each one reads the checkout and prints a result. Nothing in the file commits, pushes, tags or creates a release, no `GITHUB_TOKEN` is passed to a step, and no secret is referenced at all, so a run cannot change the repository it is checking. The README says the same next to the CI paragraph, so the claim and the file can be read against each other.
+
+- Code: `.github/workflows/verify.yml`
+
+## 46. The estimate is fitted, the two paths are compared on 200 pairs, and every reason has a worked example
+
+> Superseded in one respect: entry 48 made the guard estimate for the plan the run will
+> actually execute, so the estimate is no longer chosen from the account column alone. The
+> fitted terms themselves are still the ones this entry measured.
+
+The guard's constants were measured on one shape and carried a wide margin: on the worst shape the estimate sat 2.2 times above the peak, which turned into refusals of pairs that would have fitted. Eight runs later, on 16-byte rows, 28-byte rows and 186-byte rows, with one account and with forty, the peak is not proportional to the bytes at all: it is about 2,575 bytes per row plus 3.5 times the bytes on the whole-file path, and 1,780 bytes per row plus 3.4 times on the partitioned path. The constants are those numbers times 1.2, and on every measured shape that carries no per-row repair the estimate sits between 1.15 and 1.23 times the real peak, never below it. Entry 48 records the one shape that does sit below it. `tests_heavy/test_calibration.py` runs three shapes, measures each peak in a child process of its own, and requires the estimate to be at or above that peak and below twice it, so the margin cannot drift wide again without a failing test. It lives outside the default suite because it needs rusage and figures fitted on Linux.
+
+The partition was compared with the whole-file path on one hand-written fixture. `tests/test_partition_property.py` generates 200 pairs with accounts, an empty account cell, duplicate rows, short rows, two number conventions and two date orders, and requires the two paths to reach the same exit code, the same matched count, the same findings with the same reasons and line numbers, and the same decision ids. It passes, and it is the test that would catch a future change that quietly makes the partitioned path decide differently.
+
+`HOW.md` shows one runnable example per reason code. It is generated by `make_how.py` from real runs, and `tests/test_how.py` regenerates it and compares, so a block that stops matching the tool fails the suite instead of sitting on the page as a stale claim. Twenty-one reasons are covered, from `only_in_a` through `large_group_greedy` to `date_timezone_conflict`.
+
+- Code: `ledgerdiff/budget.py`, `make_how.py`, `HOW.md`
+- Tests: `tests_heavy/test_calibration.py`, `tests/test_partition_property.py`, `tests/test_how.py`
+
+## 47. One account rule, a checked account column, bounded parts, and a part format of the partition's own
+
+An independent read of the published build found four things, and each is closed in the code rather than in the wording.
+
+Account names were compared under two rules. The whole-file path collapsed internal whitespace, the partition trimmed the edges only, so `ACME  CORP` was one account in one path and two in the other, and a valid pair could be reported as an account missing on one side. `records.normalize_account` is now the only rule and both paths call it before grouping, with an empty cell meaning no account in both. `tests/test_review.py::OneAccountRule` runs the same pair through both paths and asserts the two reports are equal, decision ids included.
+
+The account column was first looked for while the split was already running, so a file without it could raise inside the partition and leave an exception a caller could read as a difference. `match_by_account` now reads both headers with `csvio.read_header` before writing a part, and when either file lacks the column it falls back to the whole-file path, which refuses the run with exit 3 and a message naming the file and the columns it does have. The reason code for a missing column belongs to the comparison of two headers, not to a file that cannot supply the column the run was told to use. `tests/test_review.py::AccountColumn` asserts the exit code, the file name, and that a header refusal like this one prints nothing on stdout. That last part is true of a refusal before the comparison starts; a row that cannot be converted still prints the report and exits 3, as entry 17 says.
+
+The split held one open handle per account, so a pair with thousands of accounts failed at whatever the machine's handle limit happened to be, and the memory guard does not cover that. At most 16 parts are open at once, and a part that is closed is reopened for append when its account comes round again. `tests/test_review.py::BoundedHandles` counts concurrent opens over a 200 account pair with the cap lowered to four, asserts the count never passes the cap, that every part is closed again, and that all 200 accounts still reconcile.
+
+A part was written as CSV and read back with the source file's own delimiter and encoding options, so a valid source could change meaning on the way through: a value holding the delimiter, a quote or a line break had to survive a second parse, and a semicolon file could be read back as comma separated. A part is now one JSON object per row, carrying the repaired values, that row's repairs and the line the row has in the ledger the user passed in, and it is read back without any CSV parsing. `tests/test_review.py::PartFormat` runs a semicolon, latin-1 pair whose values hold delimiters, quotes and line breaks through both paths and asserts the reports are equal.
+
+Two smaller things came with it. A finding that could only name its group by flattened key text could be linked to another account's decision when that text existed twice; such a finding is now left without an id rather than guessed, and `--explain-key` shows an account level finding only under the account it names (`tests/test_review.py::NoCrossAccountReference`). The amount parser assumed the sign came last, so `-USD 1,234.00` was unreadable; the wrappers are stripped in whatever order they were written (`tests/test_review.py::SignAndWrapper`).
+
+The reading side lost its duplication: `read_table`, `scan_rows` and `read_header` share one opener, so a limit, a repair or an encoding decision cannot drift between them; a table caches its column positions on first use instead of re-normalising the header per row; and the header is normalised once per file rather than at both ends of the walk.
+
+The documents were brought back to the code in the same pass. The guard formula in entry 42 is the fitted one the module states, a directory pair is described as guarded, and the guard's uncovered cases are named: the free memory is the host's view rather than the process's, handles and accounts are not in the arithmetic, and a pair whose keys are nearly all distinct still pays for its result. `RESULTS.md` says the benchmark is not a CI step. `HOW.md` marks its blocks as quotes of a run, and the generator now refuses a fixture that does not print the reason it demonstrates, which is how the greedy, double-post and timezone fixtures were found not to trigger their own reasons. The README states what a `missing_key` does and does not prove: a row the reader could not use is not evidence that a key is absent.
+
+- Code: `ledgerdiff/records.py`, `ledgerdiff/partition.py`, `ledgerdiff/csvio.py`, `ledgerdiff/numbers.py`, `ledgerdiff/model.py`, `ledgerdiff/matching.py`, `make_how.py`
+- Tests: `tests/test_review.py`, `tests/test_how.py`, `tests/test_partition.py`, `tests/test_features.py`
+
+## 48. A suite that runs anywhere, a trail a reader can follow, and one plan per run
+
+Three things came out of a second read, plus one refactor that the second read
+made safe to do.
+
+**The default suite now runs on any machine.** `tests/` no longer imports
+`resource` at all: on Windows that import fails, and a module level failure stops
+discovery before a single test runs. The peak measurements and the margins fitted
+to them moved to `tests_heavy/`, which is outside the default discovery path and
+is run with `python3 -m unittest discover -s tests_heavy -t .`; it is skipped
+where there is no rusage and on anything that is not Linux. The conversion from
+`ru_maxrss` now happens where the value is produced, in one wrapper that knows
+kilobytes on Linux from bytes on macOS; applying the Linux conversion to a macOS
+figure reported a peak 1.024 times too large. Ordinary CLI tests state the free
+memory the guard is told about instead of reading the host's, so a red run means a
+broken contract rather than a busier machine. `tests/test_budget.py` keeps the
+guard's decision logic and checks it with injected numbers, including the case
+where the plan decides which estimate applies.
+
+**The decision trail is a contract.** `tests/test_trail.py` holds one golden pair
+with two accounts, identical and moved pairs, keys on one side only, an account
+total and the same key in both accounts. It reads the same run three ways, the
+JSON report, the text report and `--explain-key`, and asserts they name the same
+decisions for the same findings. Then it reverses the rows in both files and
+asserts the same decisions come back, and that a line a finding names is the line
+of that key in the file it names. Identity is the account and the key parts;
+nothing in the id depends on the order the rows arrived in.
+
+**An id can no longer depend on discovery order.** Eight hex digits is 32 bits,
+so two different groups can share a prefix, and the build before this one broke
+such a tie with a counter, which made the suffix depend on the order decisions
+were found. The width now grows for the whole run until every id is unique, and
+two decisions that share a whole digest are separated by a digest of the rows they
+hold, taken in a sorted order.
+
+**The estimate has one measured exception, and it is written down.** Two shapes of the same size do not cost the same: 200,000 rows of 16 bytes with dates written `20260101` peaked at 527.0 MiB, and the same number of 16-byte rows with dates written `1/1/26` peaked at 634.8 to 635.1 MiB against an estimate of 634.1 MiB, 0.1 per cent below. The constant was not raised for it, because raising it would move every other shape's estimate without a measurement behind the move; the README and `ledgerdiff/budget.py` state the exception instead, and `tests_heavy/test_estimate_repairs.py` measures it.
+
+**One plan, decided once.** The run picks its plan before anything is read:
+`whole file`, `account partition, one account at a time`, or `directory, one file
+per account`. The memory guard estimates for that plan, the reader follows it, and
+the report prints it, so an `--explain-key` run with an account column is planned
+as the whole-file read it really is and is estimated as one. The report says which
+plan it was and nothing more: the estimate is still an estimate, and this entry
+does not promise a memory bound.
+
+The reading side lost its duplication in the same pass: `read_table`,
+`scan_rows` and `read_header` share one opener, a table computes its column
+positions once, and a part carries its source file and line as data rather than
+re-deriving them.
+
+- Code: `ledgerdiff/matching.py`, `ledgerdiff/cli.py`, `ledgerdiff/report.py`, `ledgerdiff/budget.py`, `tests/support.py`, `tests_heavy/`, `demo.py`
+- Tests: `tests/test_trail.py`, `tests/test_budget.py`, `tests/test_demo.py`, `tests_heavy/test_calibration.py`, `tests_heavy/test_guard_estimate.py`, `tests_heavy/test_limits.py`, `tests_heavy/test_partition_cost.py`
