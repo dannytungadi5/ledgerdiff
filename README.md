@@ -80,12 +80,12 @@ What that does not prove, stated plainly. The fingerprint proves the covered con
 
 | Item | Command | What the last run measured |
 | ---- | ------- | -------------------------- |
-| Test suite | `python3 -m unittest discover -s tests -t .` | 352 discovered, 352 ran, 352 passed, 0 failed, 0 errors, 0 skipped, 42.341 s |
+| Test suite | `python3 -m unittest discover -s tests -t .` | 352 discovered, 352 ran, 352 passed, 0 failed, 0 errors, 0 skipped, 41.887 s |
 | Self verification | `python3 verify.py` | 6/7 checks passed, 0 failed, 1 skipped, 352 tests ran |
-| Benchmark | `python3 benchmark.py` | 20000 rows in a, 19626 rows in b, 1197 differences, 3.278 s, peak memory 109.2 MiB |
-| Fuzz run | `python3 fuzz.py --cases 300` | 300 cases from 7 corpus files, 0 crashes, 0 timeouts, 17.917 s |
+| Benchmark | `python3 benchmark.py` | 20000 rows in a, 19626 rows in b, 1197 differences, 3.215 s, peak memory 109.2 MiB |
+| Fuzz run | `python3 fuzz.py --cases 300` | 300 cases from 7 corpus files, 0 crashes, 0 timeouts, 16.928 s |
 
-Measured on 2026-12-20, 20:05 to 20:09 UTC, Python 3.10.12, on the tree with fingerprint `18e8630d0e836d4fe7d844001115dd603781032e`, taken from commit `c6a0aac97f09` with a clean working tree.
+Measured on 2026-12-20, 20:15 to 20:19 UTC, Python 3.10.12, on the tree with fingerprint `08666511035685d31b41ca56c296467b5d65d470`, taken from commit `062f8cd985aa` with a clean working tree.
 
 <!-- evidence:table:end -->
 
