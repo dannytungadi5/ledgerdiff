@@ -644,6 +644,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     )
                 except PartitionNotPossible:
                     partitioned = None
+                    # The report says which plan ran, so the plan that ran is
+                    # what it must say.
+                    mode = "whole file, after the account split was not possible"
                     # The plan has just changed from one account at a time to
                     # both files whole, which needs more memory than the plan
                     # that was checked. The path that will run is the one that
@@ -691,10 +694,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 )
                 result = match(left, right, config, spool=spool)
         if args.explain_key is not None:
-            # A second run of the same reconciliation, which is what prints the
-            # cost of each pair: that comes from the parsed rows, not from the
-            # text of a report.
-            lines = explain_key(left, right, config, args.explain_key)
+            # The decisions are the ones this run already made: the pairing, the
+            # rows and the cost of each pair were written with them, so nothing
+            # is reconciled a second time and nothing is held twice.
+            lines = explain_decision(result, args.explain_key, config)
             if not lines:
                 sys.stderr.write(
                     "ledgerdiff: key %r was not found in either file\n"

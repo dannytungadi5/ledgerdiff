@@ -16,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import json
 import tempfile
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, Dict, Iterable, Iterator, List, Optional, Tuple
 
@@ -63,8 +64,13 @@ def row_line(record) -> Dict[str, Any]:
     }
 
 
-def decision_line(decision) -> Dict[str, Any]:
-    """One key group, with the rows it holds already flattened to what the report prints."""
+def decision_line(decision, pair_cost=None) -> Dict[str, Any]:
+    """One key group, with the rows it holds already flattened to what the report prints.
+
+    The cost of each pair is written with it when the run knows how to compute
+    one, because it is the one thing an explanation prints that cannot be read
+    back from the rendered rows.
+    """
 
     identical = 0
     pairs = []
@@ -72,13 +78,14 @@ def decision_line(decision) -> Dict[str, Any]:
         same = identical < decision.identical_pairs
         if same:
             identical += 1
-        pairs.append(
-            {
-                "identical": same,
-                "a": row_line(left_record),
-                "b": row_line(right_record),
-            }
-        )
+        pair = {
+            "identical": same,
+            "a": row_line(left_record),
+            "b": row_line(right_record),
+        }
+        if pair_cost is not None:
+            pair["cost"] = [str(part) for part in pair_cost(left_record, right_record)]
+        pairs.append(pair)
     return {
         "digest": decision_digest(decision),
         "fingerprint": row_fingerprint(decision),
@@ -134,6 +141,7 @@ class Spool:
     """A throwaway directory holding the run's findings and decisions."""
 
     def __init__(self) -> None:
+        self.pair_cost = None
         self._tmp = tempfile.TemporaryDirectory(prefix="ledgerdiff-spool-")
         self.directory = Path(self._tmp.name)
         self._handles: Dict[str, Any] = {}
@@ -289,9 +297,14 @@ class _LightDecision:
         self.account_missing = data["account_missing"]
         self.identical_pairs = data["identical_pairs"]
         self.decision_id = "" if resolver is None else resolver.id_for(data["digest"])
-        self.pairs = [
-            (_LightRow(pair["a"]), _LightRow(pair["b"])) for pair in data["pairs"]
-        ]
+        self.pairs = []
+        for pair in data["pairs"]:
+            left, right = _LightRow(pair["a"]), _LightRow(pair["b"])
+            if "cost" in pair:
+                cost = tuple(Decimal(part) for part in pair["cost"])
+                left.cost = cost
+                right.cost = cost
+            self.pairs.append((left, right))
         self.left_only = [_LightRow(row) for row in data["only_in_a"]]
         self.right_only = [_LightRow(row) for row in data["only_in_b"]]
         self.notes = [(note["code"], note["message"]) for note in data["notes"]]
@@ -413,7 +426,10 @@ class Log:
 
     def append(self, item) -> None:
         if self.spool is not None:
-            line = decision_line(item) if self.kind == "decision" else finding_line(item)
+            if self.kind == "decision":
+                line = decision_line(item, getattr(self.spool, "pair_cost", None))
+            else:
+                line = finding_line(item)
             self.spool.write(self.kind, line)
             self.count += 1
             if self.kind == "finding":

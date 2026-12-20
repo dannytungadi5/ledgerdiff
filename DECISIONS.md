@@ -179,7 +179,7 @@ Row and field limits are enforced by the scanner as it reads, not after a full p
 
 ## 26. Exit 4 is about the output stream and nothing else
 
-The first version of the write handler caught every `OSError` in the run, so a directory that could not be listed was reported as a report that could not be written. Writing now raises its own `OutputError` and only that maps to 4; every other `OSError` is an input failure with exit 3, and a directory that cannot be listed says so.
+The first version of the write handler caught every `OSError` in the run, so a directory that could not be listed was reported as a report that could not be written. Writing now raises its own `OutputError` and only that maps to 4; every other `OSError` is an input failure with exit 3, and a directory that cannot be listed says so. The run's own scratch file was added to that code later and deliberately: a full disk while the findings and decisions are being written raises `SpoolError`, which is 4 as well, because it is a failed write on this machine and not a ledger that could not be read. The meaning of 4 is therefore "the report or the run's own scratch file could not be written", in this entry, in `status.py` and in the README's table.
 
 - Code: `ledgerdiff/status.py` (`OutputError`), `ledgerdiff/cli.py` (`_write`), `ledgerdiff/records.py`
 - Tests: `tests/test_schema.py::WriteFailure`, `tests/test_schema.py::InputFailures`
@@ -200,7 +200,7 @@ The parser accepts amounts below 1e30 with up to 30 decimal places. The decimal 
 
 ## 29. One decision, three views
 
-`--explain-key` used to re-pair the rows it printed, while `match()` set identical pairs aside first, so the explanation could show a different decision from the report it was explaining. `match()` now records a `KeyDecision` per key group (account, pairs, identical count, unpaired rows, notes), the text and JSON reports render the findings that came from it, and `explain_key` renders that same decision with each row's file and line. Nothing re-pairs.
+`--explain-key` used to re-pair the rows it printed, while `match()` set identical pairs aside first, so the explanation could show a different decision from the report it was explaining. `match()` now records a `KeyDecision` per key group (account, pairs, identical count, unpaired rows, notes), the text and JSON reports render the findings that came from it, and the explanation renders that same decision with each row's file and line. This entry was wrong for several rounds about what the command line did with it: the CLI called `explain_key`, which reconciled the pair a second time in memory, so the decision it explained was a second decision and the run paid for it twice. Entry 53 records the fix, which makes the CLI read the decisions the run already made.
 
 - Code: `ledgerdiff/matching.py` (`KeyDecision`, `explain_decision`, `explain_key`)
 - Tests: `tests/test_explain.py::test_explain_agrees_with_the_report_about_an_identical_pair`
@@ -546,4 +546,50 @@ move, from 372.6 MiB to 31.9.
 
 - Code: `ledgerdiff/budget.py`
 - Tests: `tests_heavy/test_calibration.py`, `tests_heavy/test_limits.py`, `tests_heavy/test_wide_and_groups.py`
+
+## 53. The round that made the tool's own claims true
+
+Six things a reviewer could catch, and each one was a place where the tool said
+something its code did not do.
+
+**A file and a line now travel together.** A directory run reads one file per
+account and reported against the first file of that side, so a message could
+name one file and a line from another. Every message that names a file takes it
+from the record now, in matching and in the duplicate and field-order findings,
+and `tests/test_directory.py::FileAndLineTravelTogether` builds three accounts
+with failures in the second and the third, opens the file each finding names and
+reads the line it names. Without the fix it fails with "alpha.csv has no line 4,
+so the line belongs to another file".
+
+**The encoding is decided over the whole file.** It was decided from the first
+256 KiB, so a file whose head decoded as UTF-8 and whose tail did not exited 3
+instead of taking the cp1252 fallback the README promises. `_decide_encoding`
+reads the file once for each candidate before any row is parsed, and the test
+puts the bad byte at 558 KB, past the window that used to decide.
+
+**The guard plans the path that runs.** A partition that could not be built
+falls back to the whole-file path, and that path costs more: the fallback is now
+re-checked against the whole-file estimate before it runs, and the report's mode
+line names the path that actually ran rather than the plan that was refused.
+Directory runs spool like every other run, so the fit describes them.
+
+**The scratch file has its own failure.** A full disk while the findings and
+decisions are being written raises `SpoolError`, which is exit 4 with a message
+naming the directory and saying the ledgers were not the problem. Exit 4 now
+means "the report or the run's own scratch file could not be written" in
+`status.py`, in the README's table and in entry 26.
+
+**The explanation is the run's own decision.** `--explain-key` now reads the
+decisions the run already made. What it could not read before was the cost of
+each pair, which is computed from parsed amounts and dates; the spool writes
+that cost with the pair, so the explanation needs neither a second match nor the
+parsed rows. `tests/test_explain.py::TheExplanationIsTheRunsOwnDecision` counts
+the reconciliations the command line performs and requires one.
+
+**The demo shows the decision trail.** DEMO.md now carries `--explain-key` and
+the first lines of the JSON report, both produced by `demo.py` from a real run
+and held by `tests/test_demo.py`, so neither can be typed by hand and drift.
+
+- Code: `ledgerdiff/matching.py`, `ledgerdiff/findings.py`, `ledgerdiff/csvio.py`, `ledgerdiff/budget.py`, `ledgerdiff/spool.py`, `ledgerdiff/cli.py`, `ledgerdiff/status.py`, `demo.py`
+- Tests: `tests/test_directory.py`, `tests/test_csv_reader.py`, `tests/test_partition.py`, `tests/test_cli.py`, `tests/test_explain.py`, `tests/test_spool_identity.py`, `tests/test_demo.py`
 

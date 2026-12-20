@@ -26,6 +26,7 @@ from ledgerdiff.matching import MatchConfig, match, prepare_table  # noqa: E402
 from ledgerdiff.partition import PartitionNotPossible, match_by_account  # noqa: E402
 from ledgerdiff.report import SideView, render_json, render_text  # noqa: E402
 from ledgerdiff.status import exit_code_for  # noqa: E402
+from tests.support import run_cli  # noqa: E402
 
 LEFT = """id,account,amount,date,note
 1,ACC-1,10.00,2026-01-01,rent
@@ -207,3 +208,49 @@ class SameVerdict(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TheFallbackSaysWhatRan(unittest.TestCase):
+    """A partition that cannot run falls back, and the report says so.
+
+    The guard is asked about one path and the run may take another, so the
+    fallback is re-checked against the path that will run, and the label is the
+    path that ran.
+    """
+
+    def _pair(self, root: Path):
+        left = root / "left.csv"
+        right = root / "right.csv"
+        left.write_text(
+            "id,account,amount,date\nK1,AC-1,10.00,2026-01-01\n", encoding="utf-8"
+        )
+        right.write_text("id,account,amount,date\n", encoding="utf-8")
+        return str(left), str(right)
+
+    def test_the_label_names_the_path_that_ran(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            left, right = self._pair(Path(tmp))
+            completed = run_cli([left, right, "--account-column", "account"])
+        self.assertEqual(completed.returncode, 1, completed.stderr[-400:])
+        self.assertIn("mode: whole file, after the account split was not possible", completed.stdout)
+
+    def test_the_fallback_is_checked_against_the_path_that_will_run(self) -> None:
+        from ledgerdiff import budget
+
+        with tempfile.TemporaryDirectory() as tmp:
+            left, right = self._pair(Path(tmp))
+            total_bytes, total_rows, cells = budget.measure_with_cells((left, right))
+            partitioned = budget.estimate_peak_bytes(
+                total_bytes, total_rows, True, total_cells=cells
+            )
+            whole = budget.estimate_peak_bytes(
+                total_bytes, total_rows, False, total_cells=cells
+            )
+            self.assertGreater(whole, partitioned, "the whole-file path costs more here")
+            available = (partitioned + whole) // 2
+            completed = run_cli(
+                [left, right, "--account-column", "account"],
+                env={"LEDGERDIFF_AVAILABLE_BYTES": str(available)},
+            )
+        self.assertEqual(completed.returncode, 3, completed.stderr[-400:])
+        self.assertIn("--ignore-memory-guard", completed.stderr)

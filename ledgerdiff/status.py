@@ -29,7 +29,7 @@ STATUS_MEANINGS = {
     EXIT_DIFFERENCES: "at least one difference was found",
     EXIT_USAGE: "the command line was wrong",
     EXIT_INPUT: "an input could not be read as a ledger",
-    EXIT_OUTPUT: "the report could not be written",
+    EXIT_OUTPUT: "the report, or the run's own scratch file, could not be written",
 }
 
 

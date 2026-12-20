@@ -257,7 +257,10 @@ def measure_with_cells(
 
 
 def estimate_peak_bytes(
-    total_bytes: int, total_rows: int, partitioned: bool, total_cells: int = 0
+    total_bytes: int,
+    total_rows: int,
+    partitioned: bool,
+    total_cells: int = 0,
 ) -> int:
     """The peak this pair is expected to need, from its cells, rows and bytes."""
 
