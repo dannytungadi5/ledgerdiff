@@ -22,21 +22,21 @@ moved.
 
 | Item | Value |
 | ---- | ----- |
-| Date of run | 2026-12-20, 17:21 to 17:23 UTC |
+| Date of run | 2026-12-20, 17:43 to 17:45 UTC |
 | Python | 3.10.12 |
 | Platform | Linux-7.3.4-x86_64-with-glibc2.35 |
 | Packages installed for the run | none; the tool and the suite import only the standard library |
 | Files installed from this repository | none; the tool is run from the checkout |
-| Commit measured | af0c265fd270aab49a21a5692019724403fe9261 |
+| Commit measured | cce4f7dc130467fb689588f5dbf6a974cd22a1c1 |
 | Working tree at that moment | clean |
-| Tree fingerprint (every file git reports, except this page, RESULTS.md and evidence.json) | `1b44f9b7c9779a161090ec71cfcaadaa00cba3f1` |
+| Tree fingerprint (every file git reports, except this page, RESULTS.md and evidence.json) | `0d75b18c74c94bdaf3edce636e1d5d01aaa53724` |
 | Tests discovered, run and passed | 330, 330, 330 |
 | Tests failed, errors, skipped | 0, 0, 0 |
-| Suite duration | 31.877 s |
+| Suite duration | 32.704 s |
 | Self verification | 6/7 checks, 0 failed |
-| Fuzz cases, crashes, timeouts, seconds | 300, 0, 0, 15.820 |
+| Fuzz cases, crashes, timeouts, seconds | 300, 0, 0, 16.314 |
 | Benchmark rows a, rows b, matched, differences | 20000, 19626, 19626, 1197 |
-| Benchmark seconds, peak memory MiB | 2.267, 122.8 |
+| Benchmark seconds, peak memory MiB | 2.333, 123.2 |
 
 <!-- evidence:run:end -->
 
@@ -60,7 +60,7 @@ Output, last lines:
 ```
 ..........................................................................................................................................................................................................................................................................................................................................
 ----------------------------------------------------------------------
-Ran 330 tests in 31.877s
+Ran 330 tests in 32.704s
 
 OK
 ```
@@ -71,7 +71,7 @@ OK
 - failed: 0
 - errors: 0
 - skipped: 0
-- duration: 31.877 s
+- duration: 32.704 s
 
 <!-- evidence:suite:end -->
 
@@ -90,7 +90,7 @@ python3 verify.py
 Output:
 
 ```
-LedgerDiff self verification 2026-12-20T17:23:21+00:00
+LedgerDiff self verification 2026-12-20T17:45:23+00:00
 
 record = the check compares against the recorded run in evidence.json
 local  = the check measures this checkout only and has no recorded counterpart
@@ -140,8 +140,8 @@ bytes in b: 623712
 matched rows: 19626
 differences: 1197
 notes: 0
-seconds: 2.267
-peak memory MiB: 122.8
+seconds: 2.333
+peak memory MiB: 123.2
 exit code: 1
 ```
 
@@ -168,7 +168,7 @@ cases: 300
 crashes: 0
 timeouts: 0
 exit codes: 0 x6, 1 x45, 3 x249
-seconds: 15.820
+seconds: 16.314
 ```
 
 <!-- evidence:fuzz:end -->
