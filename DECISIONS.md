@@ -1,0 +1,101 @@
+# Decisions
+
+The rules this tool runs by, and why. Each decision names the code and the test that holds it in place.
+
+## 1. Amounts are exact decimals, never floats
+
+`decimal.Decimal` from the first parse to the last comparison, with no rounding step. A float comparison would make `0.004` against `0.006` look equal after any two decimal rounding, which is exactly the case a reconciliation tool must not miss.
+
+- Code: `ledgerdiff/numbers.py`, `ledgerdiff/matching.py`
+- Tests: `test_decimal_precision_is_exact`, `test_no_rounding_before_comparison`
+
+## 2. Every finding carries a code from a closed list
+
+The report is not prose. Each difference has a code (`amount_outside_tolerance`, `only_in_a`, `duplicate_count_mismatch`, `date_timezone_conflict`, and so on) so a pipeline can branch on it, and a new code only appears when a case is added deliberately.
+
+- Code: `ledgerdiff/matching.py` (`Finding`), `ledgerdiff/report.py`
+- Tests: `test_json_report_is_valid_and_structured`, plus every test that asserts an exact list of codes
+
+## 3. Tolerance is reported, never silent
+
+A pair inside tolerance still produces a `within_tolerance` note with the delta and the limit, so the reader can see what was forgiven. A tolerance that quietly absorbs a difference is indistinguishable from a correct match.
+
+- Code: `ledgerdiff/matching.py` (`Tolerance`, `_classify`)
+- Tests: `test_difference_below_tolerance_is_a_note`, `test_difference_exactly_at_the_boundary_is_inside_by_default`
+
+## 4. The tolerance boundary is inclusive by default
+
+A difference exactly equal to the tolerance counts as inside. The choice is arbitrary but it is stated, printed in every report header, and can be flipped with `--tolerance-exclusive`, so nobody has to guess.
+
+- Code: `ledgerdiff/matching.py` (`Tolerance.inclusive`), `ledgerdiff/cli.py`
+- Tests: `test_difference_exactly_at_the_boundary_is_inside_by_default`, `test_difference_exactly_at_the_boundary_is_outside_when_exclusive`
+
+## 5. A relative tolerance must be capped
+
+A percentage on its own can forgive any size of difference on a large amount: 0.01 percent of a billion is 100000. `--rel-tolerance` therefore requires `--rel-cap`, the largest amount it may forgive, and non-finite or absurd tolerances are refused outright.
+
+- Code: `ledgerdiff/matching.py` (`Tolerance.threshold`), `ledgerdiff/cli.py`
+- Tests: `test_relative_tolerance_cannot_hide_a_large_difference`, `test_percentage_tolerance_is_capped`, `test_infinite_tolerance_is_rejected`
+
+## 6. Rows pair by cost, not by position
+
+Rows that share a key are paired by a weighted cost: amount match first, then date match, then the smallest relative difference. Identical rows pair before anything else, so duplicates cannot shift the pairing of the rows around them. Pairing by file position is the classic way to report two amount differences when the truth is two date differences.
+
+- Code: `ledgerdiff/matching.py` (`_pair_cost`, `_assign`)
+- Tests: `test_pairing_prefers_the_amount_match`, `test_swapped_duplicates_pair_on_amount_not_on_row_order`, `test_duplicate_rows_do_not_steal_each_others_partner`
+
+## 7. Ambiguity is reported, not resolved
+
+When two pairings cost the same, the tool says `ambiguous_pairing`, shows the alternative and picks the first. Guessing silently would hide a real question. Above seven rows on either side of a key the pairing falls back to greedy and is flagged `large_group_greedy` rather than pretending to be exact.
+
+- Code: `ledgerdiff/matching.py` (`_assign`)
+- Tests: `test_ambiguous_pairing_is_reported`, `test_large_group_uses_greedy_and_says_so`
+
+## 8. Day first is assumed and flagged
+
+A numeric date whose parts are both 12 or below carries no evidence of its order. The tool assumes day first, marks every such cell `ambiguous_date_order`, and lets `--date-order` force either reading.
+
+- Code: `ledgerdiff/dates.py` (`infer_date_order`, `parse_date`), `ledgerdiff/matching.py`
+- Tests: `test_ambiguous_numeric_date_is_flagged`, `test_date_order_option_is_applied`
+
+## 9. Same instant, different local date is a note
+
+Dates are compared on the UTC day by default. The same instant written with a different offset is a match, reported as `date_timezone_conflict` so the reader sees the local dates disagree without the row being called a difference. `--date-granularity instant` compares instants exactly.
+
+- Code: `ledgerdiff/dates.py` (`compare_dates`)
+- Tests: `test_same_instant_different_offset_is_a_timezone_conflict`, `test_day_granularity_ignores_time_of_day`
+
+## 10. Exit codes carry the verdict
+
+0 reconciled, 1 differences, 2 bad command line, 3 unreadable input. A shell can branch on the result without parsing the report.
+
+- Code: `ledgerdiff/cli.py`
+- Tests: `test_reconciled_files_exit_zero`, `test_differences_exit_one`, `test_usage_error_exits_two`, `test_unreadable_input_exits_three`
+
+## 11. The reader repairs and says what it repaired
+
+BOM, mixed delimiters, broken quoting, ragged rows, NUL bytes, CRLF, cp1252: each repair is recorded with a code and shown per file. A reader that silently fixes input hides the reason the two files disagree.
+
+- Code: `ledgerdiff/csvio.py`
+- Tests: the whole of `tests/test_csv_reader.py`
+
+## 12. Account totals are a second, independent signal
+
+Row matching answers "did every row pair". The per account total answers "does the money add up". Both are reported, because three rows each 0.40 over are inside a 0.50 row tolerance while the account is 1.20 out. When a row has no usable amount the total is skipped and said to be skipped.
+
+- Code: `ledgerdiff/matching.py` (`_balance_findings`)
+- Tests: `test_totals_check_catches_what_row_tolerance_absorbs`, `test_balance_is_skipped_when_an_amount_could_not_be_read`
+
+## 13. A missing account is an account, not zero rows
+
+In directory mode each file is one account. An account with no counterpart is reported once with its row count and total (`account_missing_in_b`), never as an empty side that reconciles.
+
+- Code: `ledgerdiff/matching.py` (`_account_presence_findings`, `prepare_directory`)
+- Tests: `test_account_missing_on_the_right_is_reported_as_an_account`, `test_a_missing_account_does_not_produce_a_flood_of_row_findings`
+
+## 14. Unusable options fail loudly
+
+A flag that silently does nothing is worse than a missing flag. `--date-order` is applied, an unknown `--compare` column exits 3, `--compare-all` exists so no column is ignored by accident, and a negative `--max-findings` is refused.
+
+- Code: `ledgerdiff/cli.py`, `ledgerdiff/matching.py`
+- Tests: `tests/test_safety.py`

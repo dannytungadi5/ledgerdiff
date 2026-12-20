@@ -91,6 +91,8 @@ Inside `ledgerdiff/`, one module per concern: `csvio.py` reads bytes into rows a
 
 ## Main decisions
 
+The full list with the code and the test behind each one is in `DECISIONS.md`.
+
 - **Exact decimals, never float.** Amounts are parsed into `decimal.Decimal` and compared as decimals, so a one cent difference is a one cent difference and `0.004` against `0.006` is not zero.
 - **A fixed vocabulary of reasons.** Every finding carries a code from a closed list, so a pipeline can act on `amount_outside_tolerance` without parsing prose, and an unknown code means a new case was added deliberately.
 - **Tolerance is reported, not silent.** A pair inside tolerance still produces a `within_tolerance` note with the delta and the limit, so an operator can see what was forgiven.
