@@ -22,21 +22,21 @@ moved.
 
 | Item | Value |
 | ---- | ----- |
-| Date of run | 2026-12-20,  |
+| Date of run | 2026-12-20, 20:05 to 20:09 UTC |
 | Python | 3.10.12 |
 | Platform | Linux-7.3.4-x86_64-with-glibc2.35 |
 | Packages installed for the run | none; the tool and the suite import only the standard library |
 | Files installed from this repository | none; the tool is run from the checkout |
-| Commit measured | 1b2c5f4d5df49ab24b6061eb98d921a073bc6d0c |
+| Commit measured | c6a0aac97f09c9c5c29d4c42515fc9c1a880e00a |
 | Working tree at that moment | clean |
-| Tree fingerprint (every file git reports, except this page, RESULTS.md and evidence.json) | `075efcf1f8ac4e75c3c542a3c2827cb4eb251dfc` |
+| Tree fingerprint (every file git reports, except this page, RESULTS.md and evidence.json) | `18e8630d0e836d4fe7d844001115dd603781032e` |
 | Tests discovered, run and passed | 352, 352, 352 |
 | Tests failed, errors, skipped | 0, 0, 0 |
-| Suite duration | 41.703 s |
-| Self verification | 5/7 checks, 2 failed, 0 skipped |
-| Fuzz cases, crashes, timeouts, seconds | 300, 0, 0, 16.931 |
+| Suite duration | 42.341 s |
+| Self verification | 6/7 checks, 0 failed, 1 skipped |
+| Fuzz cases, crashes, timeouts, seconds | 300, 0, 0, 17.917 |
 | Benchmark rows a, rows b, matched, differences | 20000, 19626, 19626, 1197 |
-| Benchmark seconds, peak memory MiB | 3.179, 109.1 |
+| Benchmark seconds, peak memory MiB | 3.278, 109.2 |
 
 <!-- evidence:run:end -->
 
@@ -60,7 +60,7 @@ Output, last lines:
 ```
 ................................................................................................................................................................................................................................................................................................................................................................
 ----------------------------------------------------------------------
-Ran 352 tests in 41.703s
+Ran 352 tests in 42.341s
 
 OK
 ```
@@ -71,7 +71,7 @@ OK
 - failed: 0
 - errors: 0
 - skipped: 0
-- duration: 41.703 s
+- duration: 42.341 s
 
 This is the suite a judge runs anywhere: `tests`, on the version of Python
 that ran it. The peak measurements are not in it. They live in
@@ -111,7 +111,7 @@ chosen pairing:
   a2    <-> b2     cost 2 1 0 0.090909 0
 
 
-LedgerDiff self verification 2026-12-20T20:00:12+00:00
+LedgerDiff self verification 2026-12-20T20:08:31+00:00
 
 record = the check compares against the recorded run in evidence.json
 local  = the check measures this checkout only and has no recorded counterpart
@@ -120,11 +120,11 @@ local  = the check measures this checkout only and has no recorded counterpart
 [pass] example reconciliation   local  4 differences, exit code 1, reasons amount_outside_tolerance, duplicate_count_mismatch, only_in_a, only_in_b
 [pass] hostile input            local  exit code 3, no traceback: True
 [pass] README example output    local  the README example block matches this run line for line
-[FAIL] counts vs the record     record run recorded 347, this run counted 352; passed recorded 347, this run counted 352
-[FAIL] checkout vs the record   record the tree has changed since the numbers were recorded: recorded 315885b110a4, this tree 075efcf1f8ac
+[pass] counts vs the record     record the 352 tests this run counted are the 352 the record holds
+[skip] checkout vs the record   record this working tree has 3 uncommitted file(s) (README.md, RESULTS.md, evidence.json), so it is not the tree the record describes; the checks that re-measure the code still ran
 [pass] docs vs the record       record README.md and RESULTS.md match evidence.json
 
-Result: 5/7 checks passed, 2 failed, 0 skipped, 352 tests ran
+Result: 6/7 checks passed, 0 failed, 1 skipped, 352 tests ran
 Compared against the record: 4 of 7 checks. The other 3 measure this checkout only.
 ```
 
@@ -161,8 +161,8 @@ bytes in b: 623712
 matched rows: 19626
 differences: 1197
 notes: 0
-seconds: 3.179
-peak memory MiB: 109.1
+seconds: 3.278
+peak memory MiB: 109.2
 exit code: 1
 ```
 
@@ -189,7 +189,7 @@ cases: 300
 crashes: 0
 timeouts: 0
 exit codes: 0 x6, 1 x45, 3 x249
-seconds: 16.931
+seconds: 17.917
 ```
 
 <!-- evidence:fuzz:end -->
