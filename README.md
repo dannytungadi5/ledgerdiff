@@ -28,7 +28,7 @@ Run the tests with one command:
 python3 -m unittest discover -s tests -t .
 ```
 
-176 tests, about 7 seconds. That is the only test command; it needs nothing but Python.
+191 tests, about 12 seconds. That is the only test command; it needs nothing but Python.
 
 Self verification, also one command:
 
@@ -53,11 +53,11 @@ Last run **2026-12-20 (UTC)**, from a fresh clone in a new virtual environment w
 
 | What | Command | Result |
 | ---- | ------- | ------ |
-| Test suite | `python3 -m unittest discover -s tests -t .` | 176 discovered, 176 ran, 176 passed, 0 failed, 0 skipped, 6.929 s |
+| Test suite | `python3 -m unittest discover -s tests -t .` | 191 discovered, 191 ran, 191 passed, 0 failed, 0 skipped, 11.305 s |
 | Self verification | `python3 verify.py` | 4 of 4 checks passed |
 | Example run | `python3 -m ledgerdiff examples/ledger_a.csv examples/ledger_b.csv` | 4 differences, 1 note, exit code 1 |
-| Benchmark | `python3 benchmark.py` | 20000 rows against 19626 rows, 1197 differences, 1.804 s |
-| Fuzz run | `python3 fuzz.py --cases 300` | 300 cases from 7 corpus files, 0 crashes, 0 timeouts, 0.358 s |
+| Benchmark | `python3 benchmark.py` | 20000 rows against 19626 rows, 1197 differences, 2.020 s |
+| Fuzz run | `python3 fuzz.py --cases 300` | 300 cases from 7 corpus files, 0 crashes, 0 timeouts, 14.606 s |
 
 The benchmark is deterministic: `python3 benchmark.py` with the default seed 7 always builds the same pair of files, so the row and difference counts can be reproduced exactly. The seconds depend on the machine and will move between runs.
 
@@ -96,7 +96,7 @@ The full list with the code and the test behind each one is in `DECISIONS.md`.
 - **Exact decimals, never float.** Amounts are parsed into `decimal.Decimal` and compared as decimals, so a one cent difference is a one cent difference and `0.004` against `0.006` is not zero.
 - **A fixed vocabulary of reasons.** Every finding carries a code from a closed list, so a pipeline can act on `amount_outside_tolerance` without parsing prose, and an unknown code means a new case was added deliberately.
 - **Tolerance is reported, not silent.** A pair inside tolerance still produces a `within_tolerance` note with the delta and the limit, so an operator can see what was forgiven.
-- **Exit codes carry the verdict.** 0 reconciled, 1 differences, 2 bad command line, 3 unreadable input, so a shell can branch on the result without reading the report.
+- **Exit codes carry the verdict.** 0 reconciled, 1 differences, 2 bad command line, 3 unreadable input, 4 the report could not be written, so a shell can branch on the result without reading the report.
 - **Rows pair by cost, not by position.** Amount match first, then date, then the smallest relative difference, and identical rows pair before anything else. Groups larger than 7 rows per side use greedy pairing and say so.
 - **Ambiguity is reported, not resolved.** When two pairings explain a key equally well the report shows the alternative, because guessing would hide the ambiguity. `--explain-key K1` prints the rows for that key, the cost of every pair, the chosen pairing and any equally good alternative, so the decision can be checked without reading the code.
 - **Ambiguous numeric dates are flagged.** When a file gives no evidence of day-first or month-first, day-first is assumed and every such cell is marked `ambiguous_date_order` rather than quietly interpreted.
@@ -134,7 +134,10 @@ A ledger often holds several accounts. `--account-column account` matches rows o
 | 0 | the two files reconcile, no difference outside tolerance |
 | 1 | at least one difference was found |
 | 2 | the command line was wrong (bad option, missing `--rel-cap`) |
-| 3 | an input file could not be read as a ledger (missing, empty, no amount column, larger than the read limits, or a row whose amount or date cannot be converted at all) |
+| 3 | an input file could not be read as a ledger (missing, empty, no amount column, larger than the read limits, or a row whose amount or date cannot be converted at all, including a blank amount cell, which is reported as `empty_amount`) |
+| 4 | the report could not be written (a closed pipe, a full disk, any failed write or flush) |
+
+Code 4 is about the output stream, never about the ledgers: the reconciliation may have succeeded, and nothing about the input is implied.
 
 Code 3 wins over code 1: a file with a row that cannot be converted is reported as an unreadable input even when other differences were found, because the reconciliation cannot be trusted until that row is fixed. `--explain-key` is the one mode that does not signal differences: it prints how one key was paired and exits 0 when the key exists in either file, 3 when it does not.
 
@@ -153,15 +156,17 @@ Code 3 wins over code 1: a file with a row that cannot be converted is reported 
 
 ## Reasons in the report
 
-Differences: `only_in_a`, `only_in_b`, `amount_outside_tolerance`, `date_mismatch`, `duplicate_count_mismatch`, `field_mismatch`, `missing_key`, `missing_account`, `balance_mismatch`, `account_missing_in_a`, `account_missing_in_b`, `unparseable_amount`, `unparseable_date`, `column_missing_in_a`, `column_missing_in_b`.
+Differences: `only_in_a`, `only_in_b`, `amount_outside_tolerance`, `date_mismatch`, `duplicate_count_mismatch`, `field_mismatch`, `missing_key`, `missing_account`, `balance_mismatch`, `account_missing_in_a`, `account_missing_in_b`, `unparseable_amount`, `unparseable_date`, `column_missing_in_a`, `column_missing_in_b`, `column_missing_in_file`.
 
-Columns that are not compared are named in the report under `not compared:`, and in JSON under `summary.ignored_columns`, so a column never disappears from the result without saying so. With `--compare-all` the compared set is the union of both headers: a column that exists on only one side is a `column_missing_in_a` or `column_missing_in_b` difference rather than a silent skip.
+Columns that are not compared are named in the report under `not compared:`, and in JSON under `summary.ignored_columns`, so a column never disappears from the result without saying so. Columns are matched on a canonical form of the header, so `Note`, `note` and ` NOTE ` are the same column and the report shows the spelling of the file it came from.
+
+With `--compare-all` the compared set is the union of both headers: a column that exists on only one side is a `column_missing_in_a` or `column_missing_in_b` difference rather than a silent skip. In directory mode the same rule is applied per file: a column that other files carry but one account file does not is `column_missing_in_file`, naming that file, and the rows of that file are left out of the value comparison for that column instead of being compared against an empty cell.
 
 Notes, which explain something without changing the exit code: `within_tolerance`, `date_timezone_conflict`, `naive_assumed_utc`, `day_precision`, `duplicate_exact`, `duplicate_field_order`, `ambiguous_pairing`, `large_group_greedy`, `balance_ok`, `balance_skipped`.
 
 Reader repairs, shown per file: `bom`, `crlf`, `cr`, `blank_line`, `mixed_delimiters`, `row_delimiter_override`, `unterminated_quote`, `stray_quote`, `text_after_quote`, `embedded_newline`, `nul_byte`, `short_row`, `long_row`, `duplicate_header`, `empty_header`, `encoding_cp1252`, `encoding_replaced`.
 
-Amount repairs: `negative_parentheses`, `currency_marker`, `ambiguous_separator`, `trailing_separator`, `scientific_notation`, `empty_amount` (the cell was blank, so the row has no amount), `irregular_grouping` (digit groups that do not follow a thousands pattern, such as `1,23,456`).
+Amount repairs: `negative_parentheses`, `currency_marker`, `ambiguous_separator`, `trailing_separator`, `scientific_notation`, `empty_amount` (the cell was blank, so the row has no amount and the run exits 3), `irregular_grouping` (digit groups that do not follow a thousands pattern, such as `1,23,456`), `unparseable_amount` (the cell is not a number at all), `amount_out_of_range` (a magnitude of 1e30 or more, or more than 30 decimal places, which no ledger amount needs and which would otherwise expand into megabytes of digits in the report).
 
 Date repairs: `two_digit_year`, `ambiguous_date_order`, `naive_timestamp`, `invalid_calendar_date`, `unparseable_date`, `empty_date`.
 
@@ -212,7 +217,9 @@ There is a test class per attack. The tool is expected to explain the case or re
 
 1. **Malformed CSV that crashes a parser.** `tests/test_hostile.py::MalformedCsvTest` runs unbalanced quotes, a quote at end of file, files made only of quotes, NUL bytes, binary garbage, invalid UTF-8, a 100000 character field, a header made only of delimiters, a row with 5000 columns, embedded newlines, empty files and header only files. Each must end with exit 0, 1 or 3 and a message, never a traceback.
 2. **Duplicates paired with the wrong partner.** `tests/test_hostile.py::MispairingAttackTest` swaps two rows that share a key between the files. A positional pairing would report two amount differences; LedgerDiff pairs on amount first, so it reports two date differences and no amount difference, and a three row duplicate group still pairs exactly.
-3. **A tolerance that hides a real difference.** `tests/test_hostile.py::ToleranceAttackTest` checks that a percentage tolerance is capped (`0.01%` of a billion cannot forgive 400), that nothing is rounded before comparing (`0.004` against `0.006` is a difference), and that a large amount is not excused by a small tolerance.
+3. **A file that never finishes.** `fuzz.py` runs every mutated case as its own process with a five second budget, so a case that hangs is a counted failure instead of a stuck run. A timeout is reported on its own line, next to the crash count.
+
+4. **A tolerance that hides a real difference.** `tests/test_hostile.py::ToleranceAttackTest` checks that a percentage tolerance is capped (`0.01%` of a billion cannot forgive 400), that nothing is rounded before comparing (`0.004` against `0.006` is a difference), and that a large amount is not excused by a small tolerance.
 
 ## Real output
 
@@ -261,7 +268,7 @@ Notes: 1
 Summary: 5 row(s) matched, 4 difference(s), 1 note(s), exit code 1
 ```
 
-`--format json` returns the same findings as structured data, including the reader repairs per file and the exit code the run would produce.
+`--format json` returns the same findings as structured data, including the reader repairs per file and the exit code the run would produce. Its `summary` keeps two different things apart: `summary.codes` counts finding codes, one key per reason that appeared, so its numbers add up to the differences and notes; `summary.counters` holds pairing counts that are not reasons at all, `paired` (rows paired after a cost comparison) and `identical_pairs` (rows that matched exactly). `summary.matched` is the total of both, and `summary.compared_columns` / `summary.ignored_columns` say which columns the verdict covered.
 
 ## AI tools
 

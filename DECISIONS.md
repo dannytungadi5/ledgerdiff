@@ -134,3 +134,38 @@ A file is capped at 64 MiB, 1,000,000 data rows and 1 MiB per field, and a direc
 
 - Code: `ledgerdiff/csvio.py` (`MAX_BYTES`, `MAX_ROWS`, `MAX_FIELD_BYTES`), `ledgerdiff/cli.py`
 - Tests: `tests/test_schema.py::InputLimits`
+
+## 20. A column is matched by its canonical name, shown by its own spelling
+
+`Note`, `note` and ` NOTE ` are one column. Comparing raw header strings made a capitalisation difference look like a schema difference, so the compared set is built on the canonical form the rest of the tool uses for column lookup, and the report shows the spelling of the file the column came from.
+
+- Code: `ledgerdiff/records.py` (`header_map`), `ledgerdiff/matching.py` (`_header_map`, `_harmonise_columns`)
+- Tests: `tests/test_schema.py::HeaderSpelling`
+
+## 21. A column missing from one account file is a fact about that file
+
+With `--compare-all`, a column that some account files carry and one does not used to make that file's rows compare a value against nothing. It is now `column_missing_in_file`, naming the file, and those rows are skipped for that column only. A column missing on an entire side keeps `column_missing_in_a` / `column_missing_in_b`.
+
+- Code: `ledgerdiff/matching.py` (`_harmonise_columns`), `ledgerdiff/findings.py` (`_classify` checks `Record.columns`)
+- Tests: `tests/test_schema.py::PerFileSchema`
+
+## 22. Four statuses for the ledgers, one for the report
+
+The exit code is a property of the result, decided once in `status.py` and read by the text report, the JSON report and the process. Code 4 is new and means the report could not be written, a different failure from an unreadable input: after a failed write stdout is pointed at the null device so the interpreter's final flush cannot replace the status with 120.
+
+- Code: `ledgerdiff/status.py`, `ledgerdiff/cli.py` (`_write`, `_silence_stdout`)
+- Tests: `tests/test_schema.py::WriteFailure`, `tests/test_schema.py::StatusPrecedence`
+
+## 23. An amount has a range, and the range protects the report
+
+An exponent such as `1e999999` is a legal Decimal and a hostile cell: formatting it wrote 3 MB for a two row file. Amounts are now refused outside a magnitude of 1e30 and 30 decimal places, which no ledger amount reaches, with `amount_out_of_range`.
+
+- Code: `ledgerdiff/numbers.py` (`_out_of_range`)
+- Tests: `tests/test_schema.py::AmountRange`
+
+## 24. Limits trip during the scan, and a directory holds only files
+
+Row and field limits are enforced by the scanner as it reads, not after a full parse, and the byte limit is checked before the file is read. A directory of ledgers may hold only regular files: any other entry is refused by name, as single file mode refuses it, instead of being skipped.
+
+- Code: `ledgerdiff/csvio.py` (`_Scanner`), `ledgerdiff/records.py` (`prepare_directory`)
+- Tests: `tests/test_schema.py::DirectoryLimits`

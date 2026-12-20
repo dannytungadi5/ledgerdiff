@@ -14,10 +14,8 @@ Nothing is written outside a temporary directory and no network is used.
 from __future__ import annotations
 
 import argparse
-import contextlib
-import io
 import random
-import signal
+import subprocess
 import sys
 import tempfile
 import time
@@ -26,15 +24,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 
-from ledgerdiff.cli import main  # noqa: E402
-
 CORPUS = ROOT / "tests" / "corpus"
-ALLOWED_EXIT_CODES = (0, 1, 2, 3)
+ALLOWED_EXIT_CODES = (0, 1, 2, 3, 4)
 CASE_TIMEOUT_SECONDS = 5
-
-
-class _CaseTimeout(Exception):
-    """Raised when one fuzz case runs longer than the per case budget."""
 NASTY_BYTES = b'"\',;\t|\x00\r\n\xff 0123456789-.'
 
 
@@ -73,10 +65,6 @@ def _mutate(data: bytes, rng: random.Random) -> bytes:
     return data[:position] + b'"' + data[position:]
 
 
-def _timeout_handler(signum, frame):  # noqa: ARG001 - signal signature
-    raise _CaseTimeout()
-
-
 def run(cases: int = 200, seed: int = 11, timeout: int = CASE_TIMEOUT_SECONDS) -> dict:
     """Run the fuzz cases and return the counts."""
 
@@ -89,8 +77,6 @@ def run(cases: int = 200, seed: int = 11, timeout: int = CASE_TIMEOUT_SECONDS) -
     timeouts = 0
     crashes = []
     codes = {}
-    use_alarm = hasattr(signal, "SIGALRM") and timeout > 0
-    previous_handler = signal.signal(signal.SIGALRM, _timeout_handler) if use_alarm else None
     started = time.perf_counter()
     with tempfile.TemporaryDirectory() as tmp:
         left = Path(tmp) / "left.csv"
@@ -105,34 +91,29 @@ def run(cases: int = 200, seed: int = 11, timeout: int = CASE_TIMEOUT_SECONDS) -
             else:
                 left.write_bytes(mutated)
                 right.write_bytes(other)
-            out = io.StringIO()
-            err = io.StringIO()
-            if use_alarm:
-                signal.setitimer(signal.ITIMER_REAL, timeout)
+            command = [sys.executable, "-m", "ledgerdiff", str(left), str(right)]
             try:
-                try:
-                    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-                        code = main([str(left), str(right)])
-                except SystemExit as exit_error:  # argparse paths
-                    code = exit_error.code if isinstance(exit_error.code, int) else 99
-            except _CaseTimeout:
+                completed = subprocess.run(
+                    command,
+                    cwd=str(ROOT),
+                    capture_output=True,
+                    timeout=timeout if timeout > 0 else None,
+                )
+            except subprocess.TimeoutExpired:
                 timeouts += 1
                 crashed += 1
-                crashes.append("case %d: exceeded the %d second budget" % (index, timeout))
+                crashes.append(
+                    "case %d: exceeded the %d second budget" % (index, timeout)
+                )
                 continue
-            except Exception as error:  # noqa: BLE001 - a crash is the finding
-                crashed += 1
-                crashes.append("case %d: %s: %s" % (index, type(error).__name__, error))
-                continue
-            finally:
-                if use_alarm:
-                    signal.setitimer(signal.ITIMER_REAL, 0)
+            code = completed.returncode
             codes[code] = codes.get(code, 0) + 1
-            if code not in ALLOWED_EXIT_CODES:
+            if b"Traceback" in completed.stderr:
+                crashed += 1
+                crashes.append("case %d: traceback on stderr" % index)
+            elif code not in ALLOWED_EXIT_CODES:
                 crashed += 1
                 crashes.append("case %d: exit code %s" % (index, code))
-    if use_alarm:
-        signal.signal(signal.SIGALRM, previous_handler)
     return {
         "cases": cases,
         "seed": seed,

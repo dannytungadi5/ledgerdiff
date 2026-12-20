@@ -1,6 +1,6 @@
 # Results
 
-Everything below was produced on 2026-12-20 between 07:35 and 07:36 UTC from a fresh clone of this repository, in a newly created virtual environment, with no packages installed beyond the two that a new virtual environment already contains.
+Everything below was produced on 2026-12-20 between 07:45 and 07:46 UTC from a fresh clone of this repository, in a newly created virtual environment, with no packages installed beyond the two that a new virtual environment already contains.
 
 ```
 git clone https://github.com/dannytungadi5/ledgerdiff
@@ -10,7 +10,7 @@ python3 -m venv .venv
 
 | Item | Value |
 | ---- | ----- |
-| Date of run | 2026-12-20, 07:35 to 07:36 UTC |
+| Date of run | 2026-12-20, 07:45 to 07:46 UTC |
 | Python | 3.10.12 |
 | Platform | Linux-7.3.4-x86_64-with-glibc2.35 |
 | Packages installed for the run | none (pip and setuptools only, as a new virtual environment has) |
@@ -28,20 +28,20 @@ Output, last lines:
 
 ```
 ----------------------------------------------------------------------
-Ran 176 tests in 6.929s
+Ran 191 tests in 11.305s
 
 OK
 ```
 
-- tests discovered: 176
-- tests run: 176
-- passed: 176
+- tests discovered: 191
+- tests run: 191
+- passed: 191
 - failed: 0
 - errors: 0
 - skipped: 0
-- duration: 6.929 s
+- duration: 11.305 s
 
-One test in the suite copies the checkout to a temporary directory and runs the suite again there, which is how the "runs from a clean checkout" claim is checked. Inside that nested run the copy is marked so it does not recurse; the count above is the top level run.
+One test in the suite checks that the tool works from a clean checkout: it clones the repository into a temporary directory with `git clone`, creates a virtual environment there, and runs the discovery command above inside it, so the claim is checked the same way this page was produced. Inside that nested run an environment marker stops the test from cloning again; the counts above are the top level run.
 
 ## Self verification
 
@@ -54,14 +54,14 @@ python3 verify.py
 Output:
 
 ```
-LedgerDiff self verification 2026-12-20T07:35:26+00:00
+LedgerDiff self verification 2026-12-20T07:45:20+00:00
 
-[pass] test suite               176 tests ran, 176 passed, 0 failed, 0 skipped
+[pass] test suite               191 tests ran, 191 passed, 0 failed, 0 skipped
 [pass] example reconciliation   4 differences, exit code 1, reasons amount_outside_tolerance, duplicate_count_mismatch, only_in_a, only_in_b
 [pass] hostile input            exit code 3, no traceback: True
-[pass] README test count        README states 176, this run counted 176
+[pass] README test count        README states 191, this run counted 191
 
-Result: 4/4 checks passed, 0 failed, 176 tests ran
+Result: 4/4 checks passed, 0 failed, 191 tests ran
 ```
 
 ## Example reconciliation
@@ -111,7 +111,7 @@ Output, last lines:
 crashes: 0
 timeouts: 0
 exit codes: 0 x6, 1 x45, 3 x249
-seconds: 0.358
+seconds: 14.606
 ```
 
 300 mutations of the seven corpus files, no crash, and every case ended in a documented exit code. The run is seeded, so seed 11 reproduces the same cases.
@@ -120,4 +120,4 @@ seconds: 0.358
 
 - They do not say the tool is fast on every input. 20000 rows of a regular shape is not the worst case.
 - They do not say the suite is complete. The README lists the cases that are not handled.
-- The 1.804 s figure is one run on one machine, not an average.
+- The 2.020 s figure is one run on one machine, not an average.
