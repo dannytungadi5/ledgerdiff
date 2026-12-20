@@ -578,3 +578,168 @@ class DecisionLinks(unittest.TestCase):
             self.assertIn("key: <none>", out)
             self.assertIn("missing_key", out)
             self.assertNotIn("decision: ", out, "an empty key must not pull in other decisions")
+
+
+class AccountIdentity(unittest.TestCase):
+    """An empty account cell is not an account, and never shares a group with one."""
+
+    def _files(self, root: Path):
+        left = _write(
+            root / "a.csv",
+            "id,amount,date,account\n"
+            "K1,10,2026-01-01,unknown\n"
+            "K2,50,2026-01-02,\n",
+        )
+        right = _write(
+            root / "b.csv",
+            "id,amount,date,account\n"
+            "K1,10,2026-01-01,unknown\n"
+            "K2,50,2026-01-02,\n",
+        )
+        return left, right
+
+    def test_a_named_unknown_account_is_not_the_empty_account(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            left, right = self._files(root)
+            code, out, _ = _run(
+                [str(left), str(right), "--account-column", "account", "--format", "json"]
+            )
+            payload = json.loads(out)
+            labels = {
+                finding["detail"].get("account_label")
+                for finding in payload["notes"] + payload["differences"]
+                if finding["code"].startswith("balance_")
+            }
+            self.assertIn("unknown", labels)
+            self.assertIn("<no account>", labels)
+
+    def test_money_in_an_empty_account_is_not_masked_by_a_named_one(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            left = _write(
+                root / "a.csv",
+                "id,amount,date,account\n"
+                "K1,10,2026-01-01,unknown\n"
+                "K2,50,2026-01-02,\n",
+            )
+            right = _write(
+                root / "b.csv",
+                "id,amount,date,account\n"
+                "K1,60,2026-01-01,unknown\n"
+                "K2,50,2026-01-02,\n",
+            )
+            code, out, _ = _run(
+                [str(left), str(right), "--account-column", "account", "--format", "json"]
+            )
+            self.assertEqual(code, 1)
+            payload = json.loads(out)
+            balance = {
+                finding["detail"]["account_label"]: finding["detail"]["delta"]
+                for finding in payload["differences"]
+                if finding["code"] == "balance_mismatch"
+            }
+            self.assertEqual(balance.get("unknown"), "50")
+            self.assertNotIn("<no account>", balance, "the unnamed group reconciles")
+
+    def test_the_row_keeps_its_file_and_line(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            left, right = self._files(root)
+            code, out, _ = _run(
+                [str(left), str(right), "--account-column", "account", "--format", "json"]
+            )
+            payload = json.loads(out)
+            bad = [row for row in payload["bad_rows"] if "missing_account" in row["problems"]]
+            self.assertEqual(len(bad), 2)
+            for row in bad:
+                self.assertTrue(row["file"].endswith(".csv"))
+                self.assertGreater(row["line"], 1)
+                self.assertEqual(row["account"], "")
+
+
+class CompositeKeys(unittest.TestCase):
+    """A composite key keeps its boundaries, so two different keys cannot collide."""
+
+    def _files(self, root: Path):
+        left = _write(
+            root / "a.csv",
+            "account,ref,amount,date\n"
+            "A|B,C,10,2026-01-01\n"
+            "A,B|C,20,2026-01-02\n",
+        )
+        right = _write(
+            root / "b.csv",
+            "account,ref,amount,date\n"
+            "A|B,C,10,2026-01-01\n"
+            "A,B|C,20,2026-01-02\n",
+        )
+        return left, right
+
+    def _payload(self, left, right):
+        code, out, _ = _run(
+            [str(left), str(right), "--key", "account,ref", "--format", "json"]
+        )
+        return code, json.loads(out)
+
+    def test_two_keys_that_flatten_alike_are_two_decisions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            left, right = self._files(Path(tmp))
+            _, payload = self._payload(left, right)
+            decisions = payload["decisions"]
+            self.assertEqual(len(decisions), 2)
+            self.assertEqual(
+                {tuple(decision["key_parts"]) for decision in decisions},
+                {("A|B", "C"), ("A", "B|C")},
+            )
+            ids = {decision["decision_id"] for decision in decisions}
+            self.assertEqual(len(ids), 2, "the flattened key text is not the identity")
+
+    def test_the_id_does_not_depend_on_row_order(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            left = _write(
+                root / "a.csv",
+                "account,ref,amount,date\n"
+                "A|B,C,10,2026-01-01\n"
+                "A,B|C,20,2026-01-02\n"
+                "A|B,D,30,2026-01-03\n",
+            )
+            right = _write(
+                root / "b.csv",
+                "account,ref,amount,date\n"
+                "A,B|C,20,2026-01-02\n"
+                "A|B,D,30,2026-01-03\n"
+                "A|B,C,10,2026-01-01\n",
+            )
+            _, payload = self._payload(left, right)
+            by_parts = {
+                tuple(decision["key_parts"]): decision["decision_id"]
+                for decision in payload["decisions"]
+            }
+            _, again = self._payload(right, left)
+            again_by_parts = {
+                tuple(decision["key_parts"]): decision["decision_id"]
+                for decision in again["decisions"]
+            }
+            self.assertEqual(by_parts, again_by_parts)
+
+    def test_explain_says_which_selector_it_used(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            left = _write(
+                root / "a.csv",
+                "account,ref,amount,date\nA|B,C,10,2026-01-01\nA|B,D,30,2026-01-03\n",
+            )
+            right = _write(
+                root / "b.csv",
+                "account,ref,amount,date\nA|B,C,10,2026-01-01\nA|B,D,30,2026-01-03\n",
+            )
+            _, payload = self._payload(left, right)
+            identifier = payload["decisions"][0]["decision_id"]
+            for selector, label in ((identifier, "decision id"), ("A|B|D", "key")):
+                code, out, _ = _run(
+                    [str(left), str(right), "--key", "account,ref", "--explain-key", selector]
+                )
+                self.assertEqual(code, 0)
+                self.assertIn("selector: %s" % label, out)
